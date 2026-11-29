@@ -37,6 +37,7 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_internal.h"
+#include "implot.h"
 
 #if __has_include("IconsFontAwesome5.h")
 #include "IconsFontAwesome5.h"
@@ -139,6 +140,7 @@ void Mui::initImGui() {
 
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
+	ImPlot::CreateContext();
 	ImGuiIO& io = ImGui::GetIO();
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
@@ -216,6 +218,7 @@ void Mui::shutdownImGui() {
 	m_fileDialogs.shutdown();
 	ImGui_ImplOpenGL3_Shutdown();
 	ImGui_ImplGlfw_Shutdown();
+	ImPlot::DestroyContext();
 	ImGui::DestroyContext();
 	m_imguiReady = false;
 }
@@ -1865,15 +1868,18 @@ void Mui::registerAppAction(const std::string& label, std::function<void()> acti
 }
 
 void Mui::registerViewAction(const std::string& label, std::function<void()> action,
-							 const std::string& shortcut, const std::string& group) {
+							 const std::string& shortcut, const std::string& group,
+							 std::function<bool()> isChecked) {
 	for (auto& row : m_viewActions) {
 		if (row.label == label && row.group == group) {
 			row.shortcut = shortcut;
 			row.action = std::move(action);
+			row.isChecked = std::move(isChecked);
 			return;
 		}
 	}
-	m_viewActions.push_back(FileMenuAction{label, shortcut, group, std::move(action)});
+	m_viewActions.push_back(
+		FileMenuAction{label, shortcut, group, std::move(action), std::move(isChecked)});
 }
 
 namespace {

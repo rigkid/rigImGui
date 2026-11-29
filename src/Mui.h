@@ -354,8 +354,8 @@ class Mui : public IMui {
 							 std::function<bool()> isEnabled, std::function<void()> action,
 							 const std::string& group = {}) override;
 	void registerViewAction(const std::string& label, std::function<void()> action,
-							const std::string& shortcut = {},
-							const std::string& group = {}) override;
+							const std::string& shortcut = {}, const std::string& group = {},
+							std::function<bool()> isChecked = {}) override;
 	void registerShortcut(const std::string& id, const std::string& label, const std::string& chord,
 						  std::function<void()> action) override;
 	void setGizmoOp(GizmoOp op) override { m_gizmoOp = op; }
@@ -483,6 +483,7 @@ class Mui : public IMui {
 		std::string shortcut;
 		std::string group; ///< Submenu label; empty = top-level row.
 		std::function<void()> action;
+		std::function<bool()> isChecked; ///< Optional; when set, menu shows a checkmark.
 	};
 
 	struct ToolMenuAction {
@@ -522,6 +523,13 @@ class Mui : public IMui {
 	 */
 	void setQuitHandler(std::function<void()> handler) { m_quitHandler = std::move(handler); }
 	const std::function<void()>& quitHandler() const { return m_quitHandler; }
+
+	/**
+	 * @brief Extra rows at the end of the View menu, drawn while that menu is open.
+	 * @details The host lists things that change per frame (scripts, plates).
+	 */
+	void setViewMenuExtra(std::function<void()> draw) { m_viewMenuExtra = std::move(draw); }
+	const std::function<void()>& viewMenuExtra() const { return m_viewMenuExtra; }
 
 	const std::vector<std::pair<std::string, std::function<void()>>>& exportActions() const {
 		return m_exportActions;
@@ -648,6 +656,7 @@ class Mui : public IMui {
 	std::vector<std::string> m_recentFiles;
 	std::function<void(const std::string&)> m_recentOpenHandler;
 	std::function<void()> m_quitHandler;
+	std::function<void()> m_viewMenuExtra;
 	static constexpr int kMaxRecentFiles = 10;
 
 	void installWorkspaceDockSeed();

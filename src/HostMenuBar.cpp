@@ -21,7 +21,8 @@ namespace {
 
 void emitFileMenuItem(const Mui::FileMenuAction& row) {
 	const char* chord = row.shortcut.empty() ? nullptr : row.shortcut.c_str();
-	if (ImGui::MenuItem(row.label.c_str(), chord) && row.action) {
+	const bool selected = row.isChecked ? row.isChecked() : false;
+	if (ImGui::MenuItem(row.label.c_str(), chord, selected) && row.action) {
 		row.action();
 	}
 }
@@ -425,6 +426,11 @@ void HostMenuBar::renderViewMenu() {
 		emitMenuRows(m_ui->viewActions(), emitFileMenuItem);
 	}
 
+	if (m_ui && m_ui->viewMenuExtra()) {
+		ImGui::Separator();
+		m_ui->viewMenuExtra()();
+	}
+
 	if (ImGui::BeginMenu("Windows")) {
 		if (m_ui && m_ui->getWindowManager()) {
 			auto* wm = m_ui->getWindowManager();
@@ -434,7 +440,11 @@ void HostMenuBar::renderViewMenu() {
 			docs.reserve(names.size());
 			other.reserve(names.size());
 			for (const auto& name : names) {
-				if (name.find("###pixel.doc.") != std::string::npos) {
+				// Product document surfaces use a stable ###<product>.doc.<id>
+				// (PixelPlotter: pixel.doc; Relay: relay.doc). Keep them under
+				// Documents so a hidden window can be shown again.
+				if (name.find("###pixel.doc.") != std::string::npos ||
+					name.find("###relay.doc.") != std::string::npos) {
 					docs.push_back(name);
 				} else {
 					other.push_back(name);
