@@ -8,6 +8,6 @@ Open **View > Theme** for accents; Preferences holds the full Style Editor.
 
 ```bash
 cmake -S . -B build
-cmake --build build --target host_shell
-./build/bin/host_shell
+cmake --build build --target example-host_shell
+./build/bin/example-host_shell
 ```

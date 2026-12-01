@@ -151,6 +151,7 @@ target_include_directories(${PACK_NAME} PUBLIC
     "${CMAKE_CURRENT_LIST_DIR}/third_party/IconFontCppHeaders"
     "${CMAKE_CURRENT_LIST_DIR}/third_party/imgui-filebrowser"
     "${CMAKE_CURRENT_LIST_DIR}/third_party/ImGuizmo"
+    "${CMAKE_CURRENT_LIST_DIR}/third_party/implot"
     "${CMAKE_CURRENT_LIST_DIR}/fonts"
     "${_rigComponent_src}"
     "${_stb_write_dir}"
@@ -178,7 +179,10 @@ file(GLOB DEP_SOURCES
     "third_party/imgui/backends/imgui_impl_glfw.cpp"
     "third_party/imgui/backends/imgui_impl_opengl3.cpp"
 )
-target_sources(${PACK_NAME} PRIVATE ${DEP_SOURCES})
+target_sources(${PACK_NAME} PRIVATE ${DEP_SOURCES}
+	"${CMAKE_CURRENT_LIST_DIR}/third_party/implot/implot.cpp"
+	"${CMAKE_CURRENT_LIST_DIR}/third_party/implot/implot_items.cpp"
+)
 
 # On the host GLES path (Pi native GLES2, desktop ANGLE) the vendored backend
 # must build as ES2: without IMGUI_IMPL_OPENGL_ES2 its loader looks for desktop

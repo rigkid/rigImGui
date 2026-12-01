@@ -177,16 +177,29 @@ void OrthoViewWindow::renderContents() {
 
 	const bool hovered = ImGui::IsItemHovered();
 	const ImGuiIO& io = ImGui::GetIO();
-	if (hovered && io.MouseWheel != 0.f) {
-		optics.orthoHeight = std::max(0.05f, optics.orthoHeight * std::pow(0.9f, io.MouseWheel));
+	// Ctrl +/- folds into the wheel steps (machines without a scroll wheel).
+	float wheelSteps = io.MouseWheel;
+	if (hovered && io.KeyCtrl && !io.WantTextInput) {
+		if (ImGui::IsKeyPressed(ImGuiKey_Equal, true) ||
+			ImGui::IsKeyPressed(ImGuiKey_KeypadAdd, true)) {
+			wheelSteps += 1.f;
+		}
+		if (ImGui::IsKeyPressed(ImGuiKey_Minus, true) ||
+			ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract, true)) {
+			wheelSteps -= 1.f;
+		}
 	}
+	if (hovered && wheelSteps != 0.f) {
+		optics.orthoHeight = std::max(1e-4f, optics.orthoHeight * std::pow(0.9f, wheelSteps));
+	}
+	const bool panChord = io.KeyAlt || io.KeyCtrl;
 	if (hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) ||
-					(ImGui::IsMouseClicked(ImGuiMouseButton_Left) && io.KeyAlt))) {
+					(ImGui::IsMouseClicked(ImGuiMouseButton_Left) && panChord))) {
 		m_panning = true;
 	}
 	if (m_panning) {
 		if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
-			(ImGui::IsMouseDown(ImGuiMouseButton_Left) && io.KeyAlt)) {
+			(ImGui::IsMouseDown(ImGuiMouseButton_Left) && panChord)) {
 			const float s = optics.orthoHeight / std::max(1.f, avail.y);
 			const glm::vec3 right{xf.world[0].x, xf.world[0].y, xf.world[0].z};
 			const glm::vec3 up{xf.world[1].x, xf.world[1].y, xf.world[1].z};

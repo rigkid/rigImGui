@@ -77,6 +77,7 @@ void HostMenuBar::render() {
 	renderAppMenu();
 	renderFileMenu();
 	renderEditMenu();
+	renderItemMenu();
 	renderImageMenu();
 	renderViewMenu();
 	renderHelpMenu();
@@ -350,6 +351,17 @@ void HostMenuBar::renderEditMenu() {
 		}
 	}
 
+	ImGui::EndMenu();
+}
+
+void HostMenuBar::renderItemMenu() {
+	if (!m_ui || m_ui->itemActions().empty()) {
+		return;
+	}
+	if (!ImGui::BeginMenu("Item")) {
+		return;
+	}
+	emitMenuRows(m_ui->itemActions(), emitEditMenuItem);
 	ImGui::EndMenu();
 }
 

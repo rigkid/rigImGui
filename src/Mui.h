@@ -353,6 +353,9 @@ class Mui : public IMui {
 	void registerImageAction(const std::string& label, const std::string& shortcut,
 							 std::function<bool()> isEnabled, std::function<void()> action,
 							 const std::string& group = {}) override;
+	void registerItemAction(const std::string& label, const std::string& shortcut,
+							std::function<bool()> isEnabled, std::function<void()> action,
+							const std::string& group = {}) override;
 	void registerViewAction(const std::string& label, std::function<void()> action,
 							const std::string& shortcut = {}, const std::string& group = {},
 							std::function<bool()> isChecked = {}) override;
@@ -510,6 +513,7 @@ class Mui : public IMui {
 	const std::vector<ToolMenuAction>& toolActions() const { return m_toolActions; }
 	const std::vector<EditMenuAction>& editActions() const { return m_editActions; }
 	const std::vector<EditMenuAction>& imageActions() const { return m_imageActions; }
+	const std::vector<EditMenuAction>& itemActions() const { return m_itemActions; }
 	const std::vector<std::string>& recentFiles() const { return m_recentFiles; }
 	const std::function<void(const std::string&)>& recentFileOpenHandler() const {
 		return m_recentOpenHandler;
@@ -651,6 +655,7 @@ class Mui : public IMui {
 	std::vector<ToolRailAccessory> m_toolRailAccessories;
 	std::vector<EditMenuAction> m_editActions;
 	std::vector<EditMenuAction> m_imageActions;
+	std::vector<EditMenuAction> m_itemActions;
 	std::vector<std::pair<std::string, std::function<void()>>> m_exportActions;
 	std::vector<PreferencesDrawer> m_preferencesDrawers;
 	std::vector<std::string> m_recentFiles;

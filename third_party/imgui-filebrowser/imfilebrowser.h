@@ -2115,11 +2115,15 @@ inline void ImGui::FileBrowser::DrawIconTile(
         DrawFallbackGlyph(dl, thumbMin, thumbMax, rsc);
     }
 
-    const ImVec2 nameMin(p0.x + pad, thumbMax.y + GetStyle().ItemInnerSpacing.y);
-    const ImVec2 nameMax(p0.x + tileSize.x - pad, p0.y + tileSize.y - pad);
-    dl->PushClipRect(nameMin, nameMax, true);
-    dl->AddText(nameMin, GetColorU32(ImGuiCol_Text), rsc.showName.c_str());
-    dl->PopClipRect();
+	const ImVec2 nameMin(p0.x + pad, thumbMax.y + GetStyle().ItemInnerSpacing.y);
+	const ImVec2 nameMax(p0.x + tileSize.x - pad, p0.y + tileSize.y - pad);
+	const char *name = rsc.showName.c_str();
+	const ImVec2 textSize = CalcTextSize(name);
+	const float nameW = nameMax.x - nameMin.x;
+	const float textX = nameMin.x + (nameW - textSize.x) * 0.5f;
+	dl->PushClipRect(nameMin, nameMax, true);
+	dl->AddText(ImVec2(textX, nameMin.y), GetColorU32(ImGuiCol_Text), name);
+	dl->PopClipRect();
 }
 
 inline void ImGui::FileBrowser::DisplayIconsGrid(

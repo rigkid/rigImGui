@@ -8,7 +8,7 @@
 
 ```bash
 cmake -S examples/host_shell -B examples/host_shell/build
-cmake --build examples/host_shell/build --target host_shell
+cmake --build examples/host_shell/build --target example-host_shell
 ```
 
 Format first-party `src/` + `examples/` with `./tools/format.sh`. Install the pre-commit hook once: `./tools/install-hooks.sh`. From a RigKit host checkout, `./tools/install-hooks.sh` also wires every other pack git repo.
@@ -34,6 +34,15 @@ The pack extends RigKit with a complete UI system built on Dear ImGui. It provid
 - **Engine Access**: Windows can access all RigKit managers through the engine
 
 Apps wire 3D gizmos with `Mui::setGizmoDrawer` (see `example-lowpoly`). Undo history stays outside UI - `IMui::setUndoStack`. Ortho camera panels: `registerOrthoViewMenu` / `openOrthoView` (`OrthoViewWindow`).
+
+### Curves vs plots
+
+| Job | One way | Not this |
+|-----|---------|----------|
+| Edit a `CCurve` (drag anchors/handles) | `rigkit::vector_edit::CurveEditor` from **rigVectorEditorCurve** | ImPlot, hand-rolled `ImDrawList` graphs, per-app curve widgets |
+| Plot data (histogram, scope, analysis) | **ImPlot** (vendored here; `Mui` owns `ImPlot::CreateContext` / `DestroyContext`) | `ImGui::PlotLines`, ad-hoc draw-list charts |
+
+Tone editing for a pixel document lives in the app Adjustments dock, not in Properties custom drawers. See also [rigVectorEditor](../rigVectorEditor/README.md) `CurveEditor`.
 
 ## Core Components
 
@@ -260,7 +269,7 @@ uiManager->loadTheme("themes/my_theme.json");
 
 ## Workspaces
 
-Named dock layouts, Photoshop-style: snapshot the current layout **and window visibility** under a name, switch between snapshots from **App > Workspace**. Each workspace is a `<name>.ini` under `AppPaths::getWorkspacesDir()` (`data/user/workspaces/`) - ImGui dock data plus a `[RigVisibility][Windows]` section. The live session keeps autosaving to `imgui.ini` there.
+Named dock layouts: snapshot the current layout **and window visibility** under a name, switch between snapshots from **App > Workspace**. Each workspace is a `<name>.ini` under `AppPaths::getWorkspacesDir()` (`data/user/workspaces/`) - ImGui dock data plus a `[RigVisibility][Windows]` section. The live session keeps autosaving to `imgui.ini` there.
 
 On startup, rigImGui restores the session autosave (`imgui.ini`) - you get back exactly the windows and docks you quit with. Named workspaces are explicit presets: they apply only via **App > Workspace** (or `loadWorkspace`), except on the very first launch, where the last used name (settings key `workspace`) or **`Standard`** seeds the session. If `Standard.ini` is missing too, a one-shot dock builder (host `setFirstRunHostDockLayout` and/or the app’s `setDockLayoutBuilder`) seeds it from the first settled split, then that file becomes the durable default - not a hardcoded layout forever. A visibility-only preset (no `[Docking]` section) still rebuilds docks from seed registered with `Mui::setWorkspaceDockBuilder`. Workspace names match files on disk case-insensitively, so Windows and Pi agree on one file per name.
 

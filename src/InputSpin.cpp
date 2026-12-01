@@ -75,6 +75,34 @@ SpinExprEdit g_spinExpr;
 
 } // namespace
 
+int SpinColumn(const char* id, bool enablePlus, bool enableMinus) {
+	if (!id) {
+		return 0;
+	}
+	const float h = ImGui::GetFrameHeight();
+	const float topH = std::floor(h * 0.5f);
+	const float botH = h - topH;
+	const float bw = h;
+	int delta = 0;
+	ImGui::PushID(id);
+	ImGui::BeginGroup();
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, 0.f));
+	ImGui::BeginDisabled(!enablePlus);
+	if (spinHalf("up", ImVec2(bw, topH), true, ImDrawFlags_RoundCornersTop)) {
+		delta = 1;
+	}
+	ImGui::EndDisabled();
+	ImGui::BeginDisabled(!enableMinus);
+	if (spinHalf("down", ImVec2(bw, botH), false, ImDrawFlags_RoundCornersBottom)) {
+		delta = -1;
+	}
+	ImGui::EndDisabled();
+	ImGui::PopStyleVar();
+	ImGui::EndGroup();
+	ImGui::PopID();
+	return delta;
+}
+
 bool InputSpinInt(const char* label, int* v, int step, int stepFast) {
 	if (!v || !label) {
 		return false;
@@ -84,10 +112,7 @@ bool InputSpinInt(const char* label, int* v, int step, int stepFast) {
 	}
 
 	const ImGuiStyle& style = ImGui::GetStyle();
-	const float h = ImGui::GetFrameHeight();
-	const float topH = std::floor(h * 0.5f);
-	const float botH = h - topH;
-	const float bw = h;
+	const float bw = ImGui::GetFrameHeight();
 	const float gap = style.ItemInnerSpacing.x;
 
 	ImGui::BeginGroup();
@@ -128,18 +153,12 @@ bool InputSpinInt(const char* label, int* v, int step, int stepFast) {
 	}
 
 	ImGui::SameLine(0.f, gap);
-	ImGui::BeginGroup();
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.f, 0.f));
-	if (spinHalf("up", ImVec2(bw, topH), true, ImDrawFlags_RoundCornersTop)) {
-		addSaturating(v, ImGui::GetIO().KeyCtrl && stepFast != 0 ? stepFast : step);
+	const int delta = SpinColumn("##spin", true, true);
+	if (delta != 0) {
+		const int amount = ImGui::GetIO().KeyCtrl && stepFast != 0 ? stepFast : step;
+		addSaturating(v, delta * amount);
 		changed = true;
 	}
-	if (spinHalf("down", ImVec2(bw, botH), false, ImDrawFlags_RoundCornersBottom)) {
-		addSaturating(v, -(ImGui::GetIO().KeyCtrl && stepFast != 0 ? stepFast : step));
-		changed = true;
-	}
-	ImGui::PopStyleVar();
-	ImGui::EndGroup();
 
 	const char* end = label;
 	while (*end && !(end[0] == '#' && end[1] == '#')) {

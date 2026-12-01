@@ -237,12 +237,24 @@ void CameraViewWindow::renderContents() {
 	frame.viewH = avail.y;
 	frame.presentOrigin = origin;
 	frame.wheel = hovered ? io.MouseWheel : 0.f;
+	// No scroll wheel on this machine? Ctrl +/- zooms the same dolly.
+	if (hovered && io.KeyCtrl && !io.WantTextInput) {
+		if (ImGui::IsKeyPressed(ImGuiKey_Equal, true) ||
+			ImGui::IsKeyPressed(ImGuiKey_KeypadAdd, true)) {
+			frame.wheel += 1.f;
+		}
+		if (ImGui::IsKeyPressed(ImGuiKey_Minus, true) ||
+			ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract, true)) {
+			frame.wheel -= 1.f;
+		}
+	}
+	const bool panChord = io.KeyShift || io.KeyCtrl;
 	frame.pan = active && (ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
-						   (ImGui::IsMouseDown(ImGuiMouseButton_Left) && io.KeyShift));
-	frame.orbit = active && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !io.KeyShift && !io.KeyAlt;
+						   (ImGui::IsMouseDown(ImGuiMouseButton_Left) && panChord));
+	frame.orbit = active && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !panChord && !io.KeyAlt;
 	frame.blocked = !hovered && !active;
 
-	if (active && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyShift) {
+	if (active && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !panChord) {
 		const float localX = io.MouseClickedPos[ImGuiMouseButton_Left].x - a.x;
 		const float localY = io.MouseClickedPos[ImGuiMouseButton_Left].y - a.y;
 		const float ndcX = 2.f * (localX / avail.x) - 1.f;

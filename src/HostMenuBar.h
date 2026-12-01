@@ -25,6 +25,7 @@ class HostMenuBar {
 	void renderAppMenu();
 	void renderFileMenu();
 	void renderEditMenu();
+	void renderItemMenu();
 	void renderImageMenu();
 	void renderViewMenu();
 	void renderHelpMenu();

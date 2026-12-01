@@ -2259,6 +2259,21 @@ void Mui::registerImageAction(const std::string& label, const std::string& short
 		EditMenuAction{label, shortcut, group, std::move(isEnabled), std::move(action)});
 }
 
+void Mui::registerItemAction(const std::string& label, const std::string& shortcut,
+							 std::function<bool()> isEnabled, std::function<void()> action,
+							 const std::string& group) {
+	for (auto& row : m_itemActions) {
+		if (row.label == label && row.group == group) {
+			row.shortcut = shortcut;
+			row.isEnabled = std::move(isEnabled);
+			row.action = std::move(action);
+			return;
+		}
+	}
+	m_itemActions.push_back(
+		EditMenuAction{label, shortcut, group, std::move(isEnabled), std::move(action)});
+}
+
 void Mui::registerPreferencesDrawer(const std::string& id, const std::string& label,
 									std::function<void()> draw, const std::string& group) {
 	unregisterPreferencesDrawer(id);
@@ -2339,13 +2354,11 @@ void Mui::renderMainViewOverlays() {
 		size.y -= m_statusBarHeight;
 	}
 
-	if (m_rulersVisible && view2DChrome()) {
-		ImVec2 rulerOrigin = origin;
-		ImVec2 rulerSize = size;
-		if (m_dockPassthroughCentral && m_centralValid) {
-			rulerOrigin = ImVec2(m_centralX, m_centralY);
-			rulerSize = ImVec2(m_centralW, m_centralH);
-		}
+	// Central passthrough is the only host canvas. A document window draws its
+	// own strips; painting the whole work area would miss that window.
+	if (m_rulersVisible && view2DChrome() && m_dockPassthroughCentral && m_centralValid) {
+		ImVec2 rulerOrigin = ImVec2(m_centralX, m_centralY);
+		ImVec2 rulerSize = ImVec2(m_centralW, m_centralH);
 		const RulerUnit unit = clampRulerUnit(m_uiPrefs.rulerUnit);
 		float ppu = 0.f;
 		ImVec2 contentOrigin = rulerOrigin;

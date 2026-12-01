@@ -3,6 +3,15 @@
 namespace rigkit {
 
 /**
+ * @brief Stacked + over - column matching GetFrameHeight().
+ * @details Same drawn marks as @ref InputSpinInt (not text glyphs - those
+ * do not fit in half a frame). Hold to repeat. Disabled halves still draw
+ * but do not fire.
+ * @return +1 if +, -1 if -, else 0.
+ */
+int SpinColumn(const char* id, bool enablePlus = true, bool enableMinus = true);
+
+/**
  * @brief Integer field with + stacked on - .
  * @details Each button is half the frame height, so the pair is the same
  * height as the field and one button wide. Hold to repeat. Ctrl applies
