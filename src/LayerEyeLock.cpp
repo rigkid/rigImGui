@@ -1,37 +1,57 @@
 #include "LayerEyeLock.h"
 
-#include "UiDpi.h"
-
 #include <imgui.h>
 #include <IconsFontAwesome5.h>
 
 namespace rigkit {
+namespace {
 
-LayerEyeLockEdit drawLayerEyeLock(bool& visible, bool& locked) {
-	LayerEyeLockEdit edit;
+bool ghostIconButton(const char* id, bool on, const char* iconOn, const char* iconOff) {
+	const ImVec4 dim(0.45f, 0.45f, 0.45f, 1.f);
+	const ImVec4 lit = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+	ImGui::PushID(id);
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 1, 1, 0.12f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1, 1, 1, 0.2f));
+	ImGui::PushStyleColor(ImGuiCol_Text, on ? lit : dim);
 	const float font = ImGui::GetStyle().FontSizeBase * 0.75f;
 	ImGui::PushFont(nullptr, font);
+	const bool hit = ImGui::SmallButton(on ? iconOn : iconOff);
+	ImGui::PopFont();
+	ImGui::PopStyleColor(4);
+	ImGui::PopID();
+	return hit;
+}
 
-	const char* visIcon = visible ? ICON_FA_EYE : ICON_FA_EYE_SLASH;
-	if (uiIconButton(visIcon)) {
+} // namespace
+
+bool drawLayerEye(bool& visible) {
+	const bool hit = ghostIconButton("##vis", visible, ICON_FA_EYE, ICON_FA_EYE_SLASH);
+	if (hit) {
 		visible = !visible;
-		edit.visibilityToggled = true;
 	}
 	if (ImGui::IsItemHovered()) {
 		ImGui::SetTooltip(visible ? "Visible" : "Hidden");
 	}
-	ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+	return hit;
+}
 
-	const char* lockIcon = locked ? ICON_FA_LOCK : ICON_FA_UNLOCK;
-	if (uiIconButton(lockIcon)) {
+bool drawLayerLock(bool& locked) {
+	const bool hit = ghostIconButton("##lock", locked, ICON_FA_LOCK, ICON_FA_UNLOCK);
+	if (hit) {
 		locked = !locked;
-		edit.lockToggled = true;
 	}
 	if (ImGui::IsItemHovered()) {
 		ImGui::SetTooltip(locked ? "Locked" : "Unlocked");
 	}
+	return hit;
+}
 
-	ImGui::PopFont();
+LayerEyeLockEdit drawLayerEyeLock(bool& visible, bool& locked) {
+	LayerEyeLockEdit edit;
+	edit.visibilityToggled = drawLayerEye(visible);
+	ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+	edit.lockToggled = drawLayerLock(locked);
 	return edit;
 }
 
