@@ -35,15 +35,28 @@ void drawChecker(ImDrawList* dl, ImVec2 min, ImVec2 max) {
 }
 
 void drawChip(ImDrawList* dl, ImVec2 min, ImVec2 max, const glm::vec4& color, bool active,
-			  const char* label) {
-	if (color.a < 0.98f) {
-		drawChecker(dl, min, max);
+			  bool enabled, const char* label) {
+	if (!enabled) {
+		dl->AddRectFilled(min, max, IM_COL32(210, 210, 215, 255), 2.f);
+		const float pad = std::max(2.f, (max.x - min.x) * 0.18f);
+		dl->AddLine(ImVec2(min.x + pad, max.y - pad), ImVec2(max.x - pad, min.y + pad),
+					IM_COL32(200, 50, 50, 255), 2.f);
+		dl->AddRect(min, max, active ? IM_COL32(70, 160, 255, 255) : IM_COL32(90, 90, 95, 255), 2.f,
+					0, active ? 2.5f : 1.25f);
+	} else {
+		if (color.a < 0.98f) {
+			drawChecker(dl, min, max);
+		}
+		dl->AddRectFilled(min, max, toImU32(color), 2.f);
+		const ImU32 border = active ? IM_COL32(70, 160, 255, 255) : contrastingBorder(color);
+		dl->AddRect(min, max, border, 2.f, 0, active ? 2.5f : 1.25f);
 	}
-	dl->AddRectFilled(min, max, toImU32(color), 2.f);
-	const ImU32 border = active ? IM_COL32(70, 160, 255, 255) : contrastingBorder(color);
-	dl->AddRect(min, max, border, 2.f, 0, active ? 2.5f : 1.25f);
 	if (label && ImGui::IsMouseHoveringRect(min, max)) {
-		ImGui::SetTooltip("%s", label);
+		if (!enabled) {
+			ImGui::SetTooltip("%s [None]", label);
+		} else {
+			ImGui::SetTooltip("%s", label);
+		}
 	}
 }
 
@@ -79,9 +92,11 @@ DualColorEdit drawDualColorSlots(glm::vec4& front, glm::vec4& back, int& active,
 	const ImVec2 frontMin(origin.x + inset, origin.y + inset);
 	const ImVec2 frontMax(frontMin.x + chip, frontMin.y + chip);
 
+	const bool frontOn = !opts.frontEnabled || *opts.frontEnabled;
+	const bool backOn = !opts.backEnabled || *opts.backEnabled;
 	const bool frontActive = active != 1;
-	drawChip(dl, backMin, backMax, back, !frontActive, backName);
-	drawChip(dl, frontMin, frontMax, front, frontActive, frontName);
+	drawChip(dl, backMin, backMax, back, !frontActive, backOn, backName);
+	drawChip(dl, frontMin, frontMax, front, frontActive, frontOn, frontName);
 
 	const float swapR = std::max(5.f, chip * 0.18f);
 	const ImVec2 swapC(origin.x + w - swapR - 1.f, origin.y + swapR + 1.f);
@@ -106,6 +121,9 @@ DualColorEdit drawDualColorSlots(glm::vec4& front, glm::vec4& back, int& active,
 			// Exchange the colours. The active chip stays put, so the colour
 			// you are painting with is the one that just moved into it.
 			std::swap(front, back);
+			if (opts.frontEnabled && opts.backEnabled) {
+				std::swap(*opts.frontEnabled, *opts.backEnabled);
+			}
 			edit.swapped = true;
 		}
 	} else if (chipClicked(frontMin, frontMax)) {
@@ -130,9 +148,19 @@ DualColorEdit drawDualColorSlots(glm::vec4& front, glm::vec4& back, int& active,
 			const bool isFront = slot != 1;
 			ImGui::TextUnformatted(isFront ? frontName : backName);
 			glm::vec4& c = isFront ? front : back;
+			bool* enabled = isFront ? opts.frontEnabled : opts.backEnabled;
+			if (enabled && ImGui::Button("[None]")) {
+				*enabled = false;
+				active = slot;
+				edit.cleared = slot;
+				ImGui::CloseCurrentPopup();
+			}
 			if (ImGui::ColorPicker4("##pick", &c.x,
 									ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_DisplayRGB |
 										ImGuiColorEditFlags_InputRGB)) {
+				if (enabled) {
+					*enabled = true;
+				}
 				active = slot;
 				edit.picked = slot;
 			}

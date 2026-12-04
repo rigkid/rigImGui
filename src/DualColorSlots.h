@@ -10,12 +10,20 @@ namespace rigkit {
  */
 struct DualColorEdit {
 	bool swapped = false;
-	int picked = -1; ///< 0 = front, 1 = back, when the picker changed that colour.
+	int picked = -1;  ///< 0 = front, 1 = back, when the picker changed that colour.
+	int cleared = -1; ///< 0 = front, 1 = back, when [None] cleared that slot.
 };
 
 struct DualColorSlotsOpts {
 	/** @brief Double-click a chip to open a colour picker. */
 	bool enablePicker = true;
+	/**
+	 * @brief Optional fill/stroke enabled flags.
+	 * @details When set, a disabled chip draws as [None] (slash) and the picker
+	 * offers a [None] button. Null keeps the prior always-on colour behaviour.
+	 */
+	bool* frontEnabled = nullptr;
+	bool* backEnabled = nullptr;
 };
 
 /**
