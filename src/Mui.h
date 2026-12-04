@@ -316,6 +316,17 @@ class Mui : public IMui {
 	 */
 	void setFirstRunHostDockLayout(std::vector<std::string> extraRightWindows = {});
 
+	/// Window title/id of the shared host tool rail (`renderToolRail`).
+	static constexpr const char* kToolRailWindowName = "Toolbar###host.toolbar";
+
+	/**
+	 * @brief Dock the host tool rail into @p nodeId with its tab bar hidden.
+	 * @details Call inside a DockBuilder pass before `DockBuilderFinish` so the
+	 * first frame and seeded `Standard.ini` start with the tab bar collapsed
+	 * while keeping `AutoHideTabBar` active for later user re-docking.
+	 */
+	static void dockToolRail(ImGuiID nodeId);
+
 	void setUndoStack(UndoStack* stack) override { m_undoStack = stack; }
 	UndoStack* undoStack() const override { return m_undoStack; }
 
@@ -723,6 +734,7 @@ class Mui : public IMui {
 	static constexpr int kMaxRecentFiles = 10;
 
 	void installWorkspaceDockSeed();
+	bool hasActiveToolRail() const;
 
 	bool m_imguiReady = false;
 	bool m_dockPassthroughCentral = false;

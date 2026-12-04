@@ -285,22 +285,35 @@ void Mui::setupDockspace() {
 	ImGui::End();
 }
 
-void Mui::renderToolRail() {
+bool Mui::hasActiveToolRail() const {
 	if (!m_toolRailOpen) {
-		return;
+		return false;
 	}
-	const auto& rows = m_toolActions;
-	const bool gizmos = gizmoChrome();
-	if (rows.empty() && !gizmos && m_toolRailAccessories.empty()) {
-		return;
+	if (m_toolActions.empty() && !gizmoChrome() && m_toolRailAccessories.empty()) {
+		return false;
 	}
 	if (m_windowManager) {
 		for (const auto& name : m_windowManager->getAllWindowNames()) {
 			if (name.rfind("Toolbar", 0) == 0) {
-				return;
+				return false;
 			}
 		}
 	}
+	return true;
+}
+
+void Mui::dockToolRail(ImGuiID nodeId) {
+	if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(nodeId)) {
+		node->SetLocalFlags(node->LocalFlags | ImGuiDockNodeFlags_HiddenTabBar);
+	}
+	ImGui::DockBuilderDockWindow(kToolRailWindowName, nodeId);
+}
+
+void Mui::renderToolRail() {
+	if (!hasActiveToolRail()) {
+		return;
+	}
+	const auto& rows = m_toolActions;
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	ImGui::SetNextWindowSize(uiSize(480.f, 36.f), ImGuiCond_FirstUseEver);
 	if (vp) {
@@ -317,7 +330,7 @@ void Mui::renderToolRail() {
 	// strip-specific, so the rail still hugs its icons.
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
 						ImVec2(ImGui::GetStyle().WindowPadding.x, uiPx(3.f)));
-	if (!ImGui::Begin("Toolbar###host.toolbar", &m_toolRailOpen)) {
+	if (!ImGui::Begin(kToolRailWindowName, &m_toolRailOpen)) {
 		ImGui::PopStyleVar();
 		ImGui::End();
 		return;
@@ -1749,8 +1762,15 @@ void Mui::setFirstRunHostDockLayout(std::vector<std::string> extraRightWindows) 
 		ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
 		ImGui::DockBuilderSetNodeSize(dockspaceId, vp->WorkSize);
 
+		ImGuiID body = dockspaceId;
+		if (hasActiveToolRail()) {
+			ImGuiID top = 0;
+			ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Up, 0.08f, &top, &body);
+			dockToolRail(top);
+		}
+
 		ImGuiID left = 0, center = 0, right = 0, bottom = 0;
-		ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Left, 0.22f, &left, &center);
+		ImGui::DockBuilderSplitNode(body, ImGuiDir_Left, 0.22f, &left, &center);
 		// Right strip holds Properties and any extra windows the app passed in.
 		ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.36f, &right, &center);
 		ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, &bottom, &center);
