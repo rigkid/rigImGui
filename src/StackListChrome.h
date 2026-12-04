@@ -7,7 +7,7 @@ namespace rigkit {
 /**
  * @brief Shared stack / list chrome for Layers, Scene-like trees, and pack panels.
  * @details Photoshop-style zones as free helpers: indent / fold, preview thumb,
- *          mask thumb, name select, footer icons, bordered list shell. Callers
+ *          mask thumb, name select, footer icons, borderless list shell. Callers
  *          own POD, undo, and thumbnail baking (pass ImTextureID only).
  *          Sibling standard chrome: CameraViewWindow, IMui::registerToolAction
  *          (Toolbar), HostPanel::Layers / Scene. Does not own a panel class and
@@ -67,7 +67,7 @@ bool drawStackNameSelect(const char* label, bool selected, float width, float he
 bool drawStackFooterIcon(const char* id, const char* glyph, const char* fallback);
 
 /**
- * @brief Bordered scrolling stack body.
+ * @brief Borderless scrolling stack body.
  * @param heightReserve Extra bottom reserve when the panel does not use
  *        ImGuiPanel::renderFooter (0 when the panel owns the footer strip).
  */

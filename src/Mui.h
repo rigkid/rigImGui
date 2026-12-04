@@ -489,6 +489,14 @@ class Mui : public IMui {
 		return m_preferencesDrawers;
 	}
 
+	/**
+	 * @brief Host-scoped modal drawers rendered once per frame in renderModals().
+	 * @details Use for app/pack modals triggered from menus or status actions so
+	 * they never piggyback on the status bar or borrow its zero padding.
+	 */
+	void registerModalDrawer(const std::string& id, std::function<void()> draw);
+	void unregisterModalDrawer(const std::string& id);
+
 	/** @brief Optional per-frame gizmo draw (apps wire MeshGizmo here). */
 	void
 	setGizmoDrawer(std::function<void(float x, float y, float w, float h, GizmoOp op)> drawer) {
@@ -621,7 +629,7 @@ class Mui : public IMui {
 	void renderAbout();
 	void renderStatusBar();
 	void renderProgressFloating();
-	void drawProgressInStatusBar(bool sameLine);
+	void drawProgressInStatusBar(float& cursorX, float maxX, float textY, float ctrlY, float ctrlH);
 	void renderMainViewOverlays();
 	void tickNotifications(float dt);
 	void applyDpiStyle();
@@ -727,6 +735,11 @@ class Mui : public IMui {
 	std::vector<EditMenuAction> m_itemActions;
 	std::vector<std::pair<std::string, std::function<void()>>> m_exportActions;
 	std::vector<PreferencesDrawer> m_preferencesDrawers;
+	struct ModalDrawer {
+		std::string id;
+		std::function<void()> draw;
+	};
+	std::vector<ModalDrawer> m_modalDrawers;
 	std::vector<std::string> m_recentFiles;
 	std::function<void(const std::string&)> m_recentOpenHandler;
 	std::function<void()> m_quitHandler;
