@@ -133,8 +133,12 @@ set(PACK_SOURCES
     src/UiControls.h
     src/DualColorSlots.cpp
     src/DualColorSlots.h
+    src/Led.cpp
+    src/Led.h
     src/LayerEyeLock.cpp
     src/LayerEyeLock.h
+    src/StackListChrome.cpp
+    src/StackListChrome.h
     src/ImMidiMapperImpl.cpp
 )
 
@@ -196,13 +200,23 @@ if(RIGKIT_GLES OR RIGKIT_USE_ANGLE OR
 endif()
 
 find_package(Freetype QUIET)
-if(NOT Freetype_FOUND)
+# MSYS2's libfreetype.a is a GNU archive (stack protector, libpng, dllimport
+# setjmp). clang-cl / lld-link cannot link it. Skip it and use the stb font
+# path. A clang-cl or Pi FreeType still links through the branch below.
+set(_ft_skip_mingw FALSE)
+if(Freetype_FOUND AND FREETYPE_LIBRARY_RELEASE MATCHES "\\.a$"
+   AND CMAKE_CXX_COMPILER MATCHES "clang-cl")
+	message(STATUS "rigImGui: skipping MinGW FreeType ${FREETYPE_LIBRARY_RELEASE}")
+	set(Freetype_FOUND FALSE)
+	set(_ft_skip_mingw TRUE)
+endif()
+if(NOT Freetype_FOUND AND NOT _ft_skip_mingw)
 	find_package(PkgConfig QUIET)
 	if(PkgConfig_FOUND)
 		pkg_check_modules(FREETYPE QUIET IMPORTED_TARGET freetype2)
 	endif()
 endif()
-if(Freetype_FOUND OR TARGET PkgConfig::FREETYPE)
+if((Freetype_FOUND OR TARGET PkgConfig::FREETYPE) AND NOT _ft_skip_mingw)
 	target_sources(${PACK_NAME} PRIVATE
 		"${CMAKE_CURRENT_LIST_DIR}/third_party/imgui/misc/freetype/imgui_freetype.cpp")
 	target_include_directories(${PACK_NAME} PUBLIC

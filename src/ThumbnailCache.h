@@ -19,6 +19,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -26,11 +27,23 @@
 #include <unordered_set>
 #include <vector>
 
-#include "core/IMui.h"
-
 #include <imgui.h>
 
 namespace rigkit {
+
+/** @brief CPU RGBA for a file-browser Icons tile. Packs fill this off-thread. */
+struct FileThumbnailPixels {
+	int w = 0;
+	int h = 0;
+	std::vector<std::uint8_t> rgba;
+};
+
+/**
+ * @brief Decode one file to a thumbnail raster (long edge <= maxEdge).
+ * @details UTF-8 path. Called on a worker thread. Return false to skip.
+ */
+using FileThumbnailDecoder =
+	std::function<bool(const std::string& path, int maxEdge, FileThumbnailPixels& out)>;
 
 class ThumbnailCache {
   public:
@@ -41,7 +54,7 @@ class ThumbnailCache {
 	ThumbnailCache& operator=(const ThumbnailCache&) = delete;
 
 	/** @brief Pack-registered CPU decoder. Extension is stored lowercased. */
-	void registerDecoder(const std::string& extension, IMui::FileThumbnailDecoder decoder);
+	void registerDecoder(const std::string& extension, FileThumbnailDecoder decoder);
 
 	/**
 	 * @brief Cached texture, or invalid when the thumb is not ready.
@@ -99,7 +112,7 @@ class ThumbnailCache {
 	static void boxDownsample(const unsigned char* src, int sw, int sh, unsigned char* dst, int dw,
 							  int dh);
 	bool canDecode(const std::filesystem::path& path) const;
-	IMui::FileThumbnailDecoder decoderFor(const std::string& ext) const;
+	FileThumbnailDecoder decoderFor(const std::string& ext) const;
 	bool decodeMemory(const unsigned char* data, int len, Raster& out);
 	bool decodeFile(const std::filesystem::path& path, Raster& out);
 
@@ -129,7 +142,7 @@ class ThumbnailCache {
 	std::atomic<bool> m_stop{false};
 	std::atomic<std::uint64_t> m_generation{1};
 	bool m_shutdown = false;
-	std::unordered_map<std::string, IMui::FileThumbnailDecoder> m_decoders;
+	std::unordered_map<std::string, FileThumbnailDecoder> m_decoders;
 };
 
 } // namespace rigkit

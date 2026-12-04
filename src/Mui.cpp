@@ -270,7 +270,9 @@ void Mui::setupDockspace() {
 	}
 	ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f), dock_flags);
 	m_centralValid = false;
+	m_centralDockNodeId = 0;
 	if (const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(dockspace_id)) {
+		m_centralDockNodeId = central->ID;
 		if (central->Size.x > 1.f && central->Size.y > 1.f) {
 			m_centralX = central->Pos.x;
 			m_centralY = central->Pos.y;
@@ -899,17 +901,6 @@ void Mui::render() {
 		const float dt = m_engine->getDeltaTime();
 		tickNotifications(dt);
 		m_progress.tickFrame(dt);
-		if (dt > 0.f) {
-			m_fpsAccum += dt;
-			++m_fpsFrames;
-			if (m_fpsAccum >= 0.5f) {
-				m_fpsShown = static_cast<float>(m_fpsFrames) / m_fpsAccum;
-				m_fpsAccum = 0.f;
-				m_fpsFrames = 0;
-			} else if (m_fpsShown <= 0.f) {
-				m_fpsShown = static_cast<float>(m_fpsFrames) / m_fpsAccum;
-			}
-		}
 	}
 
 	if (m_menuBar) {
@@ -1838,8 +1829,7 @@ void Mui::setUnclaimedFileDropHandler(
 	m_fileDialogs.setUnclaimedFileDropHandler(std::move(handler));
 }
 
-void Mui::registerFileThumbnailDecoder(const std::string& extension,
-									   IMui::FileThumbnailDecoder decoder) {
+void Mui::registerFileThumbnailDecoder(const std::string& extension, FileThumbnailDecoder decoder) {
 	m_fileDialogs.registerThumbnailDecoder(extension, std::move(decoder));
 }
 
@@ -2528,11 +2518,12 @@ void Mui::ensureDefaultStatusSlots() {
 }
 
 std::string Mui::fpsStatusText() const {
-	if (m_fpsShown <= 0.f) {
+	const int fps = m_engine ? m_engine->getCurrentFrameRate() : 0;
+	if (fps <= 0) {
 		return "FPS --";
 	}
 	char buf[32];
-	std::snprintf(buf, sizeof(buf), "FPS %.0f", static_cast<double>(m_fpsShown));
+	std::snprintf(buf, sizeof(buf), "FPS %d", fps);
 	return buf;
 }
 

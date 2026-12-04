@@ -270,8 +270,7 @@ std::string ThumbnailCache::pathUtf8(const std::filesystem::path& path) {
 	return std::string(u8.begin(), u8.end());
 }
 
-void ThumbnailCache::registerDecoder(const std::string& extension,
-									 IMui::FileThumbnailDecoder decoder) {
+void ThumbnailCache::registerDecoder(const std::string& extension, FileThumbnailDecoder decoder) {
 	std::string ext = extension;
 	if (!ext.empty() && ext.front() != '.') {
 		ext.insert(ext.begin(), '.');
@@ -297,7 +296,7 @@ bool ThumbnailCache::canDecode(const std::filesystem::path& path) const {
 	return m_decoders.find(ext) != m_decoders.end();
 }
 
-IMui::FileThumbnailDecoder ThumbnailCache::decoderFor(const std::string& ext) const {
+FileThumbnailDecoder ThumbnailCache::decoderFor(const std::string& ext) const {
 	std::lock_guard<std::mutex> lock(m_mutex);
 	auto it = m_decoders.find(ext);
 	if (it == m_decoders.end()) {
@@ -376,7 +375,7 @@ bool ThumbnailCache::decodeFile(const std::filesystem::path& path, Raster& out) 
 	}
 
 	if (auto decoder = decoderFor(normalizeExt(path))) {
-		IMui::FileThumbnailPixels pix;
+		FileThumbnailPixels pix;
 		if (!decoder(pathUtf8(path), kMaxEdge, pix) || pix.w < 1 || pix.h < 1 ||
 			pix.rgba.size() < static_cast<size_t>(pix.w) * static_cast<size_t>(pix.h) * 4) {
 			return false;

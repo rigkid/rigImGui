@@ -258,9 +258,19 @@ std::string FileDialogs::withSaveExtension(std::filesystem::path path) const {
 }
 
 void FileDialogs::installDropTarget(GLFWwindow* window) {
-	if (window) {
-		glfwSetDropCallback(window, osDropCallback);
-	}
+	// Called again after viewports exist. A pack that already installed a drop
+	// callback (and chains to the previous one) must keep it - replacing it
+	// every frame means the document never sees the drop.
+	auto install = [](GLFWwindow* w) {
+		if (!w) {
+			return;
+		}
+		const GLFWdropfun prev = glfwSetDropCallback(w, osDropCallback);
+		if (prev && prev != osDropCallback) {
+			glfwSetDropCallback(w, prev);
+		}
+	};
+	install(window);
 	if (!ImGui::GetCurrentContext()) {
 		return;
 	}
@@ -270,7 +280,7 @@ void FileDialogs::installDropTarget(GLFWwindow* window) {
 		if (!viewport || !viewport->PlatformHandle) {
 			continue;
 		}
-		glfwSetDropCallback(static_cast<GLFWwindow*>(viewport->PlatformHandle), osDropCallback);
+		install(static_cast<GLFWwindow*>(viewport->PlatformHandle));
 	}
 }
 
@@ -521,7 +531,7 @@ bool FileDialogs::consumeShowHiddenChanged() {
 }
 
 void FileDialogs::registerThumbnailDecoder(const std::string& extension,
-										   IMui::FileThumbnailDecoder decoder) {
+										   FileThumbnailDecoder decoder) {
 	m_thumbs.registerDecoder(extension, std::move(decoder));
 }
 

@@ -1490,7 +1490,18 @@ inline void ImGui::FileBrowser::SetTypeFilters(const std::vector<std::string> &_
 
 inline void ImGui::FileBrowser::SetCurrentTypeFilterIndex(int index)
 {
-    typeFilterIndex_ = static_cast<unsigned int>(index);
+    if(typeFilters_.empty())
+    {
+        typeFilterIndex_ = 0;
+        return;
+    }
+    if(index < 0)
+    {
+        typeFilterIndex_ = 0;
+        return;
+    }
+    const auto n = static_cast<int>(typeFilters_.size());
+    typeFilterIndex_ = static_cast<unsigned int>(index >= n ? n - 1 : index);
 }
 
 inline const std::string &ImGui::FileBrowser::GetCurrentTypeFilter() const noexcept

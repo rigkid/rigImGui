@@ -26,7 +26,7 @@ struct DragUndo {
 	bool active = false;
 	entt::entity e{entt::null};
 	ecs::CTransform before{};
-	IMui::GizmoOp op = IMui::GizmoOp::Select;
+	Mui::GizmoOp op = Mui::GizmoOp::Select;
 };
 
 DragUndo& dragUndo() {
@@ -34,11 +34,11 @@ DragUndo& dragUndo() {
 	return d;
 }
 
-const char* opLabel(IMui::GizmoOp op) {
+const char* opLabel(Mui::GizmoOp op) {
 	switch (op) {
-	case IMui::GizmoOp::Rotate:
+	case Mui::GizmoOp::Rotate:
 		return "Rotate";
-	case IMui::GizmoOp::Scale:
+	case Mui::GizmoOp::Scale:
 		return "Scale";
 	default:
 		return "Move";
@@ -66,7 +66,7 @@ void commitDrag(MEcs& ecs, UndoStack* undo) {
 
 } // namespace
 
-bool drawSelectedHandle2D(MEcs& ecs, float originX, float originY, float scale, IMui::GizmoOp op,
+bool drawSelectedHandle2D(MEcs& ecs, float originX, float originY, float scale, Mui::GizmoOp op,
 						  UndoStack* undo) {
 	if (scale <= 0.f) {
 		return false;
@@ -113,7 +113,7 @@ bool drawSelectedHandle2D(MEcs& ecs, float originX, float originY, float scale, 
 	const float h =
 		std::max(std::max(corners[0].y, corners[1].y), std::max(corners[2].y, corners[3].y)) - y;
 
-	if (op == IMui::GizmoOp::Select || ImGui::GetIO().KeyAlt || ImGui::GetIO().WantCaptureMouse) {
+	if (op == Mui::GizmoOp::Select || ImGui::GetIO().KeyAlt || ImGui::GetIO().WantCaptureMouse) {
 		return true;
 	}
 
@@ -133,10 +133,10 @@ bool drawSelectedHandle2D(MEcs& ecs, float originX, float originY, float scale, 
 
 	const float dx = ImGui::GetIO().MouseDelta.x / scale;
 	const float dy = ImGui::GetIO().MouseDelta.y / scale;
-	if (op == IMui::GizmoOp::Translate) {
+	if (op == Mui::GizmoOp::Translate) {
 		xf.position.x += dx;
 		xf.position.y += dy;
-	} else if (op == IMui::GizmoOp::Rotate) {
+	} else if (op == Mui::GizmoOp::Rotate) {
 		const float cx = xf.position.x + local.center().x;
 		const float cy = xf.position.y + local.center().y;
 		const auto content = ImGui::GetIO().MousePos;
@@ -147,7 +147,7 @@ bool drawSelectedHandle2D(MEcs& ecs, float originX, float originY, float scale, 
 		const float a0 = std::atan2(pdy, pdx);
 		const float a1 = std::atan2(py, px);
 		xf.setEulerRadians({xf.euler.x, xf.euler.y, xf.euler.z + (a1 - a0)});
-	} else if (op == IMui::GizmoOp::Scale) {
+	} else if (op == Mui::GizmoOp::Scale) {
 		const float factor = 1.f + (dx + dy) * 0.05f;
 		if (factor > 0.05f) {
 			xf.scale *= factor;

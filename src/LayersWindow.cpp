@@ -4,6 +4,8 @@
 #include "ecs/MEcs.h"
 #include "CLayer.h"
 #include "CSelection.h"
+#include "LayerEyeLock.h"
+#include "StackListChrome.h"
 
 #include <imgui.h>
 #include <algorithm>
@@ -62,6 +64,8 @@ void LayersWindow::renderContents() {
 	int dragFrom = -1;
 	int dragTo = -1;
 
+	beginStackList("hostLayerStack");
+	const float rowH = stackRowHeight();
 	for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
 		auto e = rows[static_cast<size_t>(i)].e;
 		auto& layer = reg.get<ecs::CLayer>(e);
@@ -70,14 +74,20 @@ void LayersWindow::renderContents() {
 			reg.all_of<ecs::CSelection>(e) && reg.get<ecs::CSelection>(e).isSelected;
 
 		ImGui::PushID(static_cast<int>(entt::to_integral(e)));
-		ImGui::Checkbox("##vis", &layer.visible);
-		ImGui::SameLine();
-		ImGui::Checkbox("##lock", &layer.locked);
-		ImGui::SameLine();
+		const float rowY = ImGui::GetCursorPosY();
+
+		stackRowCenterY(rowY, rowH, ImGui::GetFrameHeight());
+		drawLayerEye(layer.visible);
+		ImGui::SameLine(0.f, 2.f);
+		stackRowCenterY(rowY, rowH, ImGui::GetFrameHeight());
+		drawLayerLock(layer.locked);
+		ImGui::SameLine(0.f, 4.f);
 
 		char label[256];
 		std::snprintf(label, sizeof(label), "%s###layer", name.empty() ? "(layer)" : name.c_str());
-		if (ImGui::Selectable(label, selected)) {
+		const float nameW = std::max(64.f, ImGui::GetContentRegionAvail().x);
+		stackRowCenterY(rowY, rowH, rowH);
+		if (drawStackNameSelect(label, selected, nameW, rowH)) {
 			selectOnly(*ecs, e);
 		}
 
@@ -93,8 +103,12 @@ void LayersWindow::renderContents() {
 			}
 			ImGui::EndDragDropTarget();
 		}
+
+		ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), rowY + rowH));
+		ImGui::Dummy(ImVec2(0.f, 0.f));
 		ImGui::PopID();
 	}
+	endStackList();
 
 	if (dragFrom >= 0 && dragTo >= 0 && dragFrom != dragTo) {
 		auto fromE = rows[static_cast<size_t>(dragFrom)].e;

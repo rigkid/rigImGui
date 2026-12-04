@@ -41,8 +41,17 @@ void MWindow::hideAllWindows() {
 }
 
 void MWindow::renderAllWindows() {
+	// Snapshot shared_ptrs so dynamic tabs/panels can add, remove, or retitle
+	// windows during render without invalidating the map iterator.
+	std::vector<std::shared_ptr<ImGuiPanel>> snapshot;
+	snapshot.reserve(m_windowMap.size());
 	for (auto& pair : m_windowMap) {
-		pair.second->render();
+		snapshot.push_back(pair.second);
+	}
+	for (auto& panel : snapshot) {
+		if (panel) {
+			panel->render();
+		}
 	}
 }
 

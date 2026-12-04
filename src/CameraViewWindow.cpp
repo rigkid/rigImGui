@@ -254,15 +254,22 @@ void CameraViewWindow::renderContents() {
 	frame.orbit = active && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !panChord && !io.KeyAlt;
 	frame.blocked = !hovered && !active;
 
-	if (active && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !panChord) {
-		const float localX = io.MouseClickedPos[ImGuiMouseButton_Left].x - a.x;
-		const float localY = io.MouseClickedPos[ImGuiMouseButton_Left].y - a.y;
+	const bool panPress = active && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) ||
+									 (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && panChord));
+	const bool orbitPress = active && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !panChord;
+	if (orbitPress || panPress) {
+		const int btn = ImGui::IsMouseClicked(ImGuiMouseButton_Middle) ? ImGuiMouseButton_Middle
+																	   : ImGuiMouseButton_Left;
+		const float localX = io.MouseClickedPos[btn].x - a.x;
+		const float localY = io.MouseClickedPos[btn].y - a.y;
 		const float ndcX = 2.f * (localX / avail.x) - 1.f;
 		const float ndcY = presentNdcYFromWidgetLocal(origin, localY, avail.y);
 		const float aspect = avail.y > 1.f ? avail.x / avail.y : 1.f;
 		frame.pivot = rig::orbitPickPivot(*ecs, cam, ndcX, ndcY, aspect);
 		frame.havePivot = true;
-		m_havePivotPress = true;
+		if (orbitPress) {
+			m_havePivotPress = true;
+		}
 	} else if (std::fabs(frame.wheel) > 1e-4f) {
 		const float localX = io.MousePos.x - a.x;
 		const float localY = io.MousePos.y - a.y;

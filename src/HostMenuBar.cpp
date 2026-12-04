@@ -452,11 +452,12 @@ void HostMenuBar::renderViewMenu() {
 			docs.reserve(names.size());
 			other.reserve(names.size());
 			for (const auto& name : names) {
-				// Product document surfaces use a stable ###<product>.doc.<id>
-				// (PixelPlotter: pixel.doc; Relay: relay.doc). Keep them under
-				// Documents so a hidden window can be shown again.
+				// Document surfaces: product ###<id>.doc.* and the Vector
+				// artboard ###vector.artboard. Keep them under Documents so a
+				// closed tab (X) can be shown again.
 				if (name.find("###pixel.doc.") != std::string::npos ||
-					name.find("###relay.doc.") != std::string::npos) {
+					name.find("###relay.doc.") != std::string::npos ||
+					name.find("###vector.artboard") != std::string::npos) {
 					docs.push_back(name);
 				} else {
 					other.push_back(name);

@@ -143,6 +143,25 @@ struct UiPrefs {
 /// Themes/fonts/style extras: ImGuiStyleKit.
 class Mui : public IMui {
   public:
+	/** @brief Alias of pack thumbnail types (see ThumbnailCache.h). */
+	using FileThumbnailPixels = rigkit::FileThumbnailPixels;
+	using FileThumbnailDecoder = rigkit::FileThumbnailDecoder;
+
+	/** @brief Gizmo op (Select V, Move W, Rotate E, Scale R). ImGui chrome only. */
+	enum class GizmoOp { Select, Translate, Rotate, Scale };
+
+	/**
+	 * @brief One character on the monitor grid (character-grid chrome).
+	 * @details `x,y` is the cell top-left in window pixels, Y down. `w,h` is the cell.
+	 */
+	struct MonitorGlyph {
+		char32_t ch = 0;
+		float x = 0.f;
+		float y = 0.f;
+		float w = 0.f;
+		float h = 0.f;
+	};
+
 	Mui();
 	~Mui() override;
 
@@ -249,8 +268,18 @@ class Mui : public IMui {
 	/** @brief Help to About - RigKit version, app identity, loaded packs. */
 	void showAbout();
 
+	/**
+	 * @brief When true, dock central node shows the GL framebuffer (plot bed).
+	 * @details Maps to ImGuiDockNodeFlags_PassthruCentralNode.
+	 */
 	void setDockPassthroughCentral(bool enabled) override { m_dockPassthroughCentral = enabled; }
 	bool dockPassthroughCentral() const override { return m_dockPassthroughCentral; }
+
+	/**
+	 * @brief ImGui dock node id of the central node (0 until DockSpace builds it).
+	 * @details Updated each frame by setupDockspace() before renderAllWindows().
+	 */
+	ImGuiID centralDockNodeId() const { return m_centralDockNodeId; }
 
 	/**
 	 * @brief Build default docks once before DockSpace submits (same GetID scope).
@@ -322,8 +351,11 @@ class Mui : public IMui {
 	void setFileDialogPinnedFolders(const std::vector<std::string>& paths) override;
 	std::string fileDialogView() const override;
 	void setFileDialogView(const std::string& mode) override;
-	void registerFileThumbnailDecoder(const std::string& extension,
-									  IMui::FileThumbnailDecoder decoder) override;
+	/**
+	 * @brief Register a CPU decoder for file-browser Icons (e.g. `.svg`).
+	 * @details Extension is case-insensitive. Re-register replaces. Not on IMui.
+	 */
+	void registerFileThumbnailDecoder(const std::string& extension, FileThumbnailDecoder decoder);
 
 	void registerFileAction(const std::string& label, std::function<void()> action,
 							const std::string& shortcut = {},
@@ -350,19 +382,31 @@ class Mui : public IMui {
 	void registerEditAction(const std::string& label, const std::string& shortcut,
 							std::function<bool()> isEnabled, std::function<void()> action,
 							const std::string& group = {}) override;
+	/**
+	 * @brief Register an Image menu row (e.g. Image Size). Not on IMui.
+	 * @details Top-level Image menu appears only when at least one row is registered.
+	 */
 	void registerImageAction(const std::string& label, const std::string& shortcut,
 							 std::function<bool()> isEnabled, std::function<void()> action,
-							 const std::string& group = {}) override;
+							 const std::string& group = {});
+	/**
+	 * @brief Register an Item menu row (e.g. Duplicate). Not on IMui.
+	 * @details Top-level Item menu appears only when at least one row is registered.
+	 */
 	void registerItemAction(const std::string& label, const std::string& shortcut,
 							std::function<bool()> isEnabled, std::function<void()> action,
-							const std::string& group = {}) override;
+							const std::string& group = {});
 	void registerViewAction(const std::string& label, std::function<void()> action,
 							const std::string& shortcut = {}, const std::string& group = {},
 							std::function<bool()> isChecked = {}) override;
 	void registerShortcut(const std::string& id, const std::string& label, const std::string& chord,
 						  std::function<void()> action) override;
-	void setGizmoOp(GizmoOp op) override { m_gizmoOp = op; }
-	GizmoOp gizmoOp() const override { return m_gizmoOp; }
+	/**
+	 * @brief Gizmo op for the tool rail / 2D handles. Not on IMui.
+	 * @details Toolbar rail rows show when Edit Mode is on or a gizmo drawer is set.
+	 */
+	void setGizmoOp(GizmoOp op) { m_gizmoOp = op; }
+	GizmoOp gizmoOp() const { return m_gizmoOp; }
 
 	/**
 	 * @brief Extra font-atlas hooks registered by the host.
@@ -397,8 +441,22 @@ class Mui : public IMui {
 	 */
 	ImMidiMapper* midiMap() { return m_midiMap.get(); }
 
-	void setAboutIntro(std::string text) override { m_aboutIntro = std::move(text); }
-	const std::string& aboutIntro() const override { return m_aboutIntro; }
+	/**
+	 * @brief Optional About dialog intro (Help to About). Not on IMui.
+	 * @details Empty keeps the host blurb; non-empty replaces the intro block.
+	 */
+	void setAboutIntro(std::string text) { m_aboutIntro = std::move(text); }
+	const std::string& aboutIntro() const { return m_aboutIntro; }
+
+	/**
+	 * @brief Copy non-space monitor cells into @p out, up to @p cap.
+	 * @return How many glyphs were written. 0 for this ImGui chrome (not a cell grid).
+	 */
+	int copyMonitorGlyphs(MonitorGlyph* out, int cap) const {
+		(void)out;
+		(void)cap;
+		return 0;
+	}
 
 	/**
 	 * @brief Extra Preferences sections (ImGui draw; not MSettings persistence).
@@ -543,7 +601,7 @@ class Mui : public IMui {
 	const UiPrefs& uiPrefs() const { return m_uiPrefs; }
 	float dpiScale() const { return m_dpiScale; }
 
-	/** @brief Host FPS text for status bar / menu bar chrome (smoothed). */
+	/** @brief Engine frame rate for status bar / menu bar chrome. */
 	std::string fpsStatusText() const;
 
   private:
@@ -673,6 +731,7 @@ class Mui : public IMui {
 	std::function<void(ImGuiID)> m_dockLayoutBuilder;
 	std::unordered_map<std::string, std::function<void(ImGuiID)>> m_workspaceDockBuilders;
 	ImGuiID m_dockspaceId = 0;
+	ImGuiID m_centralDockNodeId = 0;
 	float m_centralX = 0.f;
 	float m_centralY = 0.f;
 	float m_centralW = 0.f;
@@ -680,9 +739,6 @@ class Mui : public IMui {
 	bool m_centralValid = false;
 	float m_dpiScale = 1.f;
 	float m_statusBarHeight = 0.f;
-	float m_fpsShown = 0.f; ///< Averaged FPS for chrome text
-	float m_fpsAccum = 0.f; ///< Seconds in the current FPS sample window
-	int m_fpsFrames = 0;	///< Frames in the current FPS sample window
 	UiPrefs m_uiPrefs;
 	std::string m_appliedFontFile;
 	float m_appliedFontSize = -1.f;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -14,7 +15,7 @@
 #include "core/util/AppPaths.h"
 
 #include "ImGuiPanel.h"
-#include "ThumbnailCache.h"
+#include "ThumbnailCache.h" // FileThumbnailDecoder
 #include "UiDpi.h"
 
 struct GLFWwindow;
@@ -83,6 +84,9 @@ inline void installFileBrowserQuickAccess(ImGui::FileBrowser& browser) {
  * @brief Apply extension filters and always offer an all-files choice in the combo.
  * @details imgui-filebrowser's any-extension token is not the Windows all-files
  * glob. Callers pass preferred types first; all-files is appended when missing.
+ * On Windows, SetTypeFilters lowercases and drops case duplicates - the list here
+ * is normalized the same way before selectAllFiles picks an index, otherwise
+ * typeFilters_[index] is OOB and Open crashes in BeginCombo.
  * @param selectAllFiles When true, the list starts on all files. Save dialogs
  * leave this false so the chosen type still supplies the file extension.
  */
@@ -93,6 +97,22 @@ inline void setFileBrowserFilters(ImGui::FileBrowser& browser, std::vector<std::
 			f = ".*";
 		}
 	}
+#if defined(_WIN32)
+	// Keep indices aligned with imgui-filebrowser's Windows SetTypeFilters.
+	{
+		std::vector<std::string> unique;
+		unique.reserve(filters.size());
+		for (std::string f : filters) {
+			for (char& c : f) {
+				c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			}
+			if (std::find(unique.begin(), unique.end(), f) == unique.end()) {
+				unique.push_back(std::move(f));
+			}
+		}
+		filters = std::move(unique);
+	}
+#endif
 	const bool hasAll =
 		std::any_of(filters.begin(), filters.end(), [](const std::string& f) { return f == ".*"; });
 	if (!hasAll) {
@@ -172,11 +192,13 @@ class FileDialogs {
 	/**
 	 * @brief Route OS file drops to the open browser.
 	 * @details Installs the GLFW drop callback on @p window and on ImGui
-	 * viewport windows. Call after the GLFW window exists, and again after
-	 * viewports are created. A drop whose cursor is over the browser jumps
-	 * to that folder, or to a file's parent and selects the file. The dialog
-	 * stays open. A multi-file drop uses the first path. Drops while no
-	 * dialog is open go to setUnclaimedFileDropHandler.
+	 * viewport windows when that window has no callback yet. A callback
+	 * another pack already installed is left in place (that pack chains to
+	 * the previous handler). Call after the GLFW window exists, and again
+	 * after viewports are created. A drop whose cursor is over the browser
+	 * jumps to that folder, or to a file's parent and selects the file. The
+	 * dialog stays open. A multi-file drop uses the first path. Drops while
+	 * no dialog is open go to setUnclaimedFileDropHandler.
 	 */
 	void installDropTarget(GLFWwindow* window = nullptr);
 
@@ -212,7 +234,7 @@ class FileDialogs {
 	bool consumeShowHiddenChanged();
 
 	/** @brief Pack-registered CPU decoder for one file extension. */
-	void registerThumbnailDecoder(const std::string& extension, IMui::FileThumbnailDecoder decoder);
+	void registerThumbnailDecoder(const std::string& extension, FileThumbnailDecoder decoder);
 
   private:
 	void applyLayout();

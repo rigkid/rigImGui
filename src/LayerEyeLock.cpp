@@ -1,11 +1,18 @@
 #include "LayerEyeLock.h"
 
+#include "UiDpi.h"
+
 #include <imgui.h>
 #include <IconsFontAwesome5.h>
 
 namespace rigkit {
 namespace {
 
+/**
+ * @brief Square ghost icon at frame height (matches Selectable / ColorButton row).
+ * @details SmallButton + a shrunk font made short white chrome on light themes.
+ * Use an explicit side so the hit box lines up with the rest of the layer row.
+ */
 bool ghostIconButton(const char* id, bool on, const char* iconOn, const char* iconOff) {
 	const ImVec4 dim(0.45f, 0.45f, 0.45f, 1.f);
 	const ImVec4 lit = ImGui::GetStyleColorVec4(ImGuiCol_Text);
@@ -14,10 +21,11 @@ bool ghostIconButton(const char* id, bool on, const char* iconOn, const char* ic
 	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, 1, 1, 0.12f));
 	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1, 1, 1, 0.2f));
 	ImGui::PushStyleColor(ImGuiCol_Text, on ? lit : dim);
-	const float font = ImGui::GetStyle().FontSizeBase * 0.75f;
-	ImGui::PushFont(nullptr, font);
-	const bool hit = ImGui::SmallButton(on ? iconOn : iconOff);
-	ImGui::PopFont();
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
+	const char* glyph = on ? iconOn : iconOff;
+	// Label is only the glyph; id lives on PushID so rows stay unique.
+	const bool hit = uiIconButton(glyph);
+	ImGui::PopStyleVar();
 	ImGui::PopStyleColor(4);
 	ImGui::PopID();
 	return hit;
@@ -26,7 +34,7 @@ bool ghostIconButton(const char* id, bool on, const char* iconOn, const char* ic
 } // namespace
 
 bool drawLayerEye(bool& visible) {
-	const bool hit = ghostIconButton("##vis", visible, ICON_FA_EYE, ICON_FA_EYE_SLASH);
+	const bool hit = ghostIconButton("vis", visible, ICON_FA_EYE, ICON_FA_EYE_SLASH);
 	if (hit) {
 		visible = !visible;
 	}
@@ -37,7 +45,7 @@ bool drawLayerEye(bool& visible) {
 }
 
 bool drawLayerLock(bool& locked) {
-	const bool hit = ghostIconButton("##lock", locked, ICON_FA_LOCK, ICON_FA_UNLOCK);
+	const bool hit = ghostIconButton("lock", locked, ICON_FA_LOCK, ICON_FA_UNLOCK);
 	if (hit) {
 		locked = !locked;
 	}

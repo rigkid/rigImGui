@@ -30,9 +30,9 @@ void ImGuizmoApp::setup() {
 		mui->uiPrefs().showStatusBar = false;
 		mui->setWindowVisibilityAll(false);
 		mui->setDockPassthroughCentral(true);
-		mui->setGizmoOp(rigkit::IMui::GizmoOp::Translate);
+		mui->setGizmoOp(rigkit::Mui::GizmoOp::Translate);
 		// Runs inside Mui::render() after NewFrame - never from IApp::draw().
-		mui->setGizmoDrawer([this](float x, float y, float w, float h, rigkit::IMui::GizmoOp) {
+		mui->setGizmoDrawer([this](float x, float y, float w, float h, rigkit::Mui::GizmoOp) {
 			if (w < 1.f || h < 1.f) {
 				return;
 			}

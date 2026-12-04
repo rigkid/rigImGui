@@ -7,6 +7,7 @@
 #include "COrbitDrive.h"
 #include "CSelection.h"
 #include "CTransform.h"
+#include "CViewFrame.h"
 #include "Mui.h"
 #include "OrbitNav.h"
 #include "PresentImage.h"
@@ -169,6 +170,16 @@ void OrthoViewWindow::renderContents() {
 		return;
 	}
 	ecs::SMeshPresent3D(*ecs, cam, tw, th, true, nullptr, 0, 0, 0, m_target.fbo());
+
+	if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+		ecs::CViewFrame frame;
+		frame.active = true;
+		frame.source = ecs::CViewFrame::Source::Camera;
+		frame.sourceEntity = cam;
+		frame.viewportW = static_cast<float>(tw);
+		frame.viewportH = static_cast<float>(th);
+		publishViewFrame(*ecs, frame);
+	}
 
 	const ImVec2 a = ImGui::GetCursorScreenPos();
 	const ImVec2 b(a.x + avail.x, a.y + avail.y);
