@@ -80,6 +80,19 @@ int gizmoHitScreenHandle(ImVec2 minPx, ImVec2 maxPx, ImVec2 mousePx, float padPx
 void gizmoDrawScreenHandles(ImDrawList* dl, ImVec2 minPx, ImVec2 maxPx,
 							const Gizmo2DStyle& style = {});
 
+/// Compute the rotate-stem endpoint outward from the (c0, c1) top edge of a screen quad.
+ImVec2 gizmoQuadRotateHandle(const ImVec2 corners[4], float stemPx = 24.f);
+
+/// Hit-test 4 arbitrary screen-space quad corners (e.g. rotated selection); returns 0..3 or -1.
+int gizmoHitQuadCorners(const ImVec2 corners[4], ImVec2 mousePx, float radiusPx = 8.f);
+
+/// Hit-test a single screen-space circular handle (e.g. rotate knob).
+bool gizmoHitScreenKnob(ImVec2 knobPx, ImVec2 mousePx, float radiusPx = 8.f);
+
+/// Draw a rotated 4-corner quad outline + corner knobs + optional rotate stem using @p style.
+void gizmoDrawQuadChrome(ImDrawList* dl, const ImVec2 corners[4], const Gizmo2DStyle& style = {},
+						 ImVec2* outRotateKnob = nullptr);
+
 /**
  * @brief Media-agnostic 8-handle + rotate-stem selection gizmo.
  * @details Shift = proportional on corners / 15° snap on rotate; Alt = scale about centre.

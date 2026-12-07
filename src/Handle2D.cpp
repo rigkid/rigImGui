@@ -3,7 +3,9 @@
 #include "core/util/UndoStack.h"
 #include "CSelection.h"
 #include "CTransform.h"
+#include "Gizmo2D.h"
 #include "PrimitiveBounds.h"
+#include "UiDpi.h"
 
 #include <imgui.h>
 #include <algorithm>
@@ -86,24 +88,26 @@ bool drawSelectedHandle2D(MEcs& ecs, float originX, float originY, float scale, 
 		return false;
 	}
 	const glm::mat4 m = xf.localMatrix();
-	auto at = [&](float lx, float ly) {
-		const glm::vec4 p = m * glm::vec4(lx, ly, 0.f, 1.f);
-		return ImVec2(originX + p.x * scale, originY + p.y * scale);
-	};
-	const ImVec2 corners[4] = {at(local.min.x, local.min.y), at(local.max.x, local.min.y),
-							   at(local.max.x, local.max.y), at(local.min.x, local.max.y)};
+	glm::vec2 localPts[8];
+	gizmoBoxHandlePositions({local.min.x, local.min.y, local.max.x, local.max.y}, localPts);
+	ImVec2 corners[4];
+	for (int i = 0; i < 4; ++i) {
+		const glm::vec4 p = m * glm::vec4(localPts[i].x, localPts[i].y, 0.f, 1.f);
+		corners[i] = ImVec2(originX + p.x * scale, originY + p.y * scale);
+	}
 
 	ImDrawList* dl = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
 	if (!dl) {
 		return false;
 	}
-	dl->AddPolyline(corners, 4, IM_COL32(80, 180, 255, 220), ImDrawFlags_Closed, 1.5f);
+	Gizmo2DStyle style;
+	style.showRotate = false;
+	style.boxCol = IM_COL32(80, 180, 255, 220);
+	style.handleFill = IM_COL32(80, 180, 255, 255);
+	style.handleRadiusPx = 5.f;
+	gizmoDrawQuadChrome(dl, corners, style);
 
-	const float hs = 6.f;
-	for (const auto& c : corners) {
-		dl->AddRectFilled(ImVec2(c.x - hs, c.y - hs), ImVec2(c.x + hs, c.y + hs),
-						  IM_COL32(80, 180, 255, 255));
-	}
+	const float hs = uiPx(style.handleRadiusPx);
 	const float x =
 		std::min(std::min(corners[0].x, corners[1].x), std::min(corners[2].x, corners[3].x));
 	const float y =

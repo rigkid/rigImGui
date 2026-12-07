@@ -144,6 +144,72 @@ void gizmoDrawScreenHandles(ImDrawList* dl, ImVec2 minPx, ImVec2 maxPx, const Gi
 	}
 }
 
+ImVec2 gizmoQuadRotateHandle(const ImVec2 corners[4], float stemPx) {
+	const ImVec2 topMid((corners[0].x + corners[1].x) * 0.5f, (corners[0].y + corners[1].y) * 0.5f);
+	const float ex = corners[1].x - corners[0].x;
+	const float ey = corners[1].y - corners[0].y;
+	const float len = std::hypot(ex, ey);
+	float nx = 0.f;
+	float ny = -1.f;
+	if (len > 1e-4f) {
+		nx = ey / len;
+		ny = -ex / len;
+	}
+	const float stem = uiPx(stemPx);
+	return {topMid.x + nx * stem, topMid.y + ny * stem};
+}
+
+int gizmoHitQuadCorners(const ImVec2 corners[4], ImVec2 mousePx, float radiusPx) {
+	const float r = uiPx(radiusPx);
+	const float r2 = r * r;
+	for (int i = 0; i < 4; ++i) {
+		const float dx = mousePx.x - corners[i].x;
+		const float dy = mousePx.y - corners[i].y;
+		if (dx * dx + dy * dy <= r2) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+bool gizmoHitScreenKnob(ImVec2 knobPx, ImVec2 mousePx, float radiusPx) {
+	const float r = uiPx(radiusPx);
+	const float dx = mousePx.x - knobPx.x;
+	const float dy = mousePx.y - knobPx.y;
+	return dx * dx + dy * dy <= r * r;
+}
+
+void gizmoDrawQuadChrome(ImDrawList* dl, const ImVec2 corners[4], const Gizmo2DStyle& style,
+						 ImVec2* outRotateKnob) {
+	const ImVec2 rotKnob = gizmoQuadRotateHandle(corners, style.rotateStemPx);
+	if (outRotateKnob) {
+		*outRotateKnob = rotKnob;
+	}
+	if (!dl) {
+		return;
+	}
+	const float lineW = uiPx(style.boxThicknessPx);
+	if (style.drawBox) {
+		dl->AddPolyline(corners, 4, style.boxCol, ImDrawFlags_Closed, lineW);
+	}
+	const float r = uiPx(style.handleRadiusPx);
+	if (style.showRotate) {
+		const ImVec2 topMid((corners[0].x + corners[1].x) * 0.5f,
+							(corners[0].y + corners[1].y) * 0.5f);
+		dl->AddLine(topMid, rotKnob, style.rotateFill, lineW);
+		dl->AddCircleFilled(rotKnob, r, style.rotateFill);
+		if (style.rotateOutline != 0) {
+			dl->AddCircle(rotKnob, r, style.rotateOutline, 0, uiPx(1.f));
+		}
+	}
+	for (int i = 0; i < 4; ++i) {
+		dl->AddCircleFilled(corners[i], r, style.handleFill);
+		if (style.handleOutline != 0) {
+			dl->AddCircle(corners[i], r, style.handleOutline, 0, uiPx(1.f));
+		}
+	}
+}
+
 void Gizmo2D::end() {
 	xform = {};
 	startContent = {0.f, 0.f};
