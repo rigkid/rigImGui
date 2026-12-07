@@ -13,6 +13,7 @@
 #include "ecs/systems/SEvent.h"
 #include "CCamera.h"
 #include "COrbitDrive.h"
+#include "CSpatialFrame.h"
 #include "CTransform.h"
 #include "DebugPanel.h"
 #include "EntitiesWindow.h"
@@ -2403,54 +2404,42 @@ void Mui::renderMainViewOverlays() {
 	// Central passthrough is the only host canvas. A document window draws its
 	// own strips; painting the whole work area would miss that window.
 	if (m_rulersVisible && view2DChrome() && m_dockPassthroughCentral && m_centralValid) {
-		ImVec2 rulerOrigin = ImVec2(m_centralX, m_centralY);
-		ImVec2 rulerSize = ImVec2(m_centralW, m_centralH);
-		const RulerUnit unit = clampRulerUnit(m_uiPrefs.rulerUnit);
-		float ppu = 0.f;
-		ImVec2 contentOrigin = rulerOrigin;
+		const RulerStyle style = rulerStyleFromPrefs(m_uiPrefs);
+		ecs::CSpatialFrame frame =
+			ecs::CSpatialFrame::native2D(m_contentUnit.empty() ? "px" : m_contentUnit);
+		if (m_engine && m_engine->getECSManager()) {
+			findSpatialFrame(*m_engine->getECSManager(), frame);
+		}
+		RulerView rv;
+		rv.origin = ImVec2(m_centralX, m_centralY);
+		rv.size = ImVec2(m_centralW, m_centralH);
+		rv.contentOrigin = rv.origin;
+		rv.uiScale = m_dpiScale;
+		rv.frame = &frame;
 		if (m_contentView) {
-			ppu = rulerPixPerContentUnit(unit, m_contentView->zoomAbs, m_contentUnit.c_str(),
-										 m_dpiScale);
-			contentOrigin = ImVec2(m_contentView->ox, m_contentView->oy);
+			rv.pixPerContentUnit = m_contentView->zoomAbs;
+			rv.contentOrigin = ImVec2(m_contentView->ox, m_contentView->oy);
 		} else {
 			float worldCm = 0.f;
 			if (m_engine) {
-				worldCm =
-					pixelsPerWorldCmAtFocus(m_engine->getECSManager(), rulerSize.x, rulerSize.y);
+				worldCm = pixelsPerWorldCmAtFocus(m_engine->getECSManager(), rv.size.x, rv.size.y);
 			}
-			ppu = rulerPixPerWorldCm(unit, worldCm, m_dpiScale);
+			rv.pixPerDisplayUnit = rulerPixPerWorldCm(style.unit, worldCm, m_dpiScale);
 		}
 		const ImVec2 mouse = ImGui::GetIO().MousePos;
-		const float thick = rulerStripThickness(m_dpiScale);
 		ImDrawList* dl = ImGui::GetBackgroundDrawList(const_cast<ImGuiViewport*>(viewport));
-		drawRulersInRegion(dl, rulerOrigin, rulerSize, mouse, ppu, rulerUnitLabel(unit), m_dpiScale,
-						   contentOrigin);
+		drawRulers(dl, rv, style, mouse);
 
-		// Host for strip hits + unit popup (DockSpace already ended). Pass
-		// through clicks outside the bands so docked panels stay interactive.
-		const bool onStrip = rulerHitStrip(rulerOrigin, rulerSize, mouse, m_dpiScale);
-		ImGui::SetNextWindowPos(rulerOrigin);
-		ImGui::SetNextWindowSize(rulerSize);
-		ImGui::SetNextWindowViewport(viewport->ID);
-		ImGuiWindowFlags hitFlags =
-			ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
-			ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove |
-			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-			ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing;
-		if (!onStrip) {
-			hitFlags |= ImGuiWindowFlags_NoInputs;
-		}
-		ImGui::Begin("##RulerHitHost", nullptr, hitFlags);
-		ImGui::SetCursorScreenPos(rulerOrigin);
-		ImGui::InvisibleButton("##ruler_top", uiHitSize(ImVec2(rulerSize.x, thick)));
-		const bool topClick = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-		ImGui::SetCursorScreenPos(rulerOrigin);
-		ImGui::InvisibleButton("##ruler_left", uiHitSize(ImVec2(thick, rulerSize.y)));
-		const bool leftClick = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-		if (topClick || leftClick) {
-			ImGui::OpenPopup("##RulerUnits");
-		}
-		if (rulerUnitPopup("##RulerUnits", m_uiPrefs.rulerUnit)) {
+		RulerGuideState unusedState;
+		RulerGuideInputOptions opt;
+		opt.showRulers = true;
+		opt.showGuides = false;
+		opt.allowCreate = false;
+		opt.allowPickAndMove = false;
+		opt.overlayPopupHost = true;
+		opt.popupId = "##RulerUnits";
+		opt.rulerUnit = &m_uiPrefs.rulerUnit;
+		if (handleRulersAndGuidesInput(nullptr, rv, style, unusedState, {}, opt).unitChanged) {
 			m_uiPrefs.rulerUnit = static_cast<int>(clampRulerUnit(m_uiPrefs.rulerUnit));
 			if (m_engine) {
 				if (auto* settings = m_engine->getSettingsManager()) {
@@ -2458,7 +2447,6 @@ void Mui::renderMainViewOverlays() {
 				}
 			}
 		}
-		ImGui::End();
 	}
 
 	if (m_handles2D && view2DChrome() && m_engine && m_engine->getECSManager()) {

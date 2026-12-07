@@ -44,6 +44,26 @@ Apps wire 3D gizmos with `Mui::setGizmoDrawer` (see `example-lowpoly`). Undo his
 
 Tone editing for a pixel document lives in the app Adjustments dock, not in Properties custom drawers. See also [rigVectorEditor](../rigVectorEditor/README.md) `CurveEditor`.
 
+### Shared Chrome Inventory
+
+Before writing any 2D editor chrome, rulers, guides, pickers, or layer widgets in a pack or product app, check this table. Fix missing features here and rebuild apps against `rigImGui` instead of copying widgets locally (Commandment 7).
+
+| Concept | Shared header / entry | Not this |
+|---------|-----------------------|----------|
+| Rulers and `CGuide` guidelines (ticks, drag-out, move, drop-to-delete, RMB unit menu) | `Rulers.h` (`drawRulers`, `drawGuides`, `handleRulersAndGuidesInput`, `pickGuide`, `clearGuides`) reading `CSpatialFrame` | Per-app `drawBedRulers` / `drawGuides` / invisible ruler hit windows |
+| 2D TRS handles on selected entity | `Handle2D.h` | Per-app selection handles |
+| 3x3 origin / reference anchor grid | `AnchorPad.h` | Hand-rolled 9-button anchor pads |
+| Authored numeric inputs with math expressions | `ImGuiExpr.h` (`DragFloatExpr`, `DragIntExpr`, ...) | Raw `ImGui::DragFloat` for authored properties |
+| DPI-scaled 1x metrics | `UiDpi.h` (`uiPx`, `uiSize`, `uiHitSize`, `uiClampToWork`) | Private `m_dpiScale` multipliers |
+| Entity selection helpers | `EntityPick.h` (`selectEntityOnly`, `selectedEntity`, ...) | Direct `CSelection` loops |
+| Fill / stroke color swatches | `DualColorSlots.h` | Per-app dual swatch widgets |
+| Layer visibility / lock toggles | `LayerEyeLock.h` | Per-app eye/lock buttons |
+| Reorderable stack / layer rows | `StackListChrome.h`, `ReorderDragDrop.h` | Hand-rolled drag-drop list chrome |
+| Curves (`CCurve`) and plots | `CurveEditor` (`rigVectorEditorCurve`) and `ImPlot` | Hand-rolled `ImDrawList` graphs |
+| Native file open / save dialogs | `FileDialogs.h` | Per-app OS dialog wrappers |
+| Keyboard shortcuts + remapping | `ShortcutManager.h`, `ShortcutsPanel.h` | Hardcoded global shortcut tables |
+| Status bar + notifications | `StatusBar.h`, `Mui::showNotification` | Private bottom status bars |
+
 ## Core Components
 
 ### `ImGuiPanel` - dock panel base

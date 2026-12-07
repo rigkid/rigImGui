@@ -77,19 +77,28 @@ void ViewportWindow::renderContents() {
 	const float dpi = ui ? ui->dpiScale() : 1.f;
 	int localUnit = 0;
 	int& rulerUnit = ui ? ui->uiPrefs().rulerUnit : localUnit;
-	const RulerUnit unit = clampRulerUnit(rulerUnit);
+	RulerStyle style = ui ? rulerStyleFromPrefs(ui->uiPrefs()) : RulerStyle{};
+	style.unit = clampRulerUnit(rulerUnit);
+
+	RulerView rv;
+	rv.origin = canvasPos;
+	rv.size = avail;
+	rv.contentOrigin = ImVec2(m_view.ox, m_view.oy);
+	rv.pixPerContentUnit = m_view.zoomAbs;
+	rv.uiScale = dpi;
 
 	if (m_rulers) {
-		const ImVec2 mouse = ImGui::GetIO().MousePos;
-		const float ppu = rulerPixPerDisplayUnit(unit, m_view.zoomAbs, dpi);
-		drawRulersInRegion(dl, canvasPos, avail, mouse, ppu, rulerUnitLabel(unit), dpi,
-						   ImVec2(m_view.ox, m_view.oy));
-		if (rulerHitStrip(canvasPos, avail, mouse, dpi) &&
-			ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-			ImGui::OpenPopup("##ViewportRulerUnits");
-		}
+		drawRulers(dl, rv, style, ImGui::GetIO().MousePos);
 	}
-	if (rulerUnitPopup("##ViewportRulerUnits", rulerUnit)) {
+	RulerGuideState unusedState;
+	RulerGuideInputOptions opt;
+	opt.showRulers = m_rulers;
+	opt.showGuides = false;
+	opt.allowCreate = false;
+	opt.allowPickAndMove = false;
+	opt.popupId = "##ViewportRulerUnits";
+	opt.rulerUnit = &rulerUnit;
+	if (handleRulersAndGuidesInput(nullptr, rv, style, unusedState, {}, opt).unitChanged) {
 		rulerUnit = static_cast<int>(clampRulerUnit(rulerUnit));
 		if (ui && getEngine()) {
 			if (auto* settings = getEngine()->getSettingsManager()) {
