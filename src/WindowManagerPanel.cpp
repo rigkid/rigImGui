@@ -26,6 +26,9 @@ void WindowManagerPanel::renderContents() {
 	for (const auto& win : windowNames) {
 		std::string category = "General";
 		if (auto panel = m_windowManager->getWindow<ImGuiPanel>(win)) {
+			if (!panel->isListedInWindowMenu()) {
+				continue;
+			}
 			const std::string c = panel->getCategory();
 			if (!c.empty()) {
 				category = c;

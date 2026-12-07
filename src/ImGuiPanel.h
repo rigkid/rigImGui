@@ -36,6 +36,10 @@ class ImGuiPanel {
 	std::string getCategory() const;
 	void setCategory(const std::string& category);
 
+	/** @brief False hides internal/delegated panels from View > Windows and Window Manager. */
+	virtual bool isListedInWindowMenu() const { return m_listedInWindowMenu; }
+	void setListedInWindowMenu(bool listed) { m_listedInWindowMenu = listed; }
+
 	// Rendering
 	virtual void render();
 
@@ -58,6 +62,7 @@ class ImGuiPanel {
 	bool m_isOpen = true;
 	bool m_isVisible = true;
 	bool m_focusOnShow = false;
+	bool m_listedInWindowMenu = true;
 	const ImGuiWindowFlags m_windowFlags;
 	std::string m_category = "General";
 	RigKitEngine* m_engine = nullptr;

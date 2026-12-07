@@ -452,12 +452,13 @@ void HostMenuBar::renderViewMenu() {
 			docs.reserve(names.size());
 			other.reserve(names.size());
 			for (const auto& name : names) {
-				// Document surfaces: product ###<id>.doc.* and the Vector
-				// artboard ###vector.artboard. Keep them under Documents so a
-				// closed tab (X) can be shown again.
-				if (name.find("###pixel.doc.") != std::string::npos ||
-					name.find("###relay.doc.") != std::string::npos ||
-					name.find("###vector.artboard") != std::string::npos) {
+				auto panel = wm->getWindow<ImGuiPanel>(name);
+				if (panel && !panel->isListedInWindowMenu()) {
+					continue;
+				}
+				// Document surfaces live under Documents so a closed/hidden
+				// tab can be focused again without cluttering tool windows.
+				if (MWindow::isDocumentWindow(name, panel.get())) {
 					docs.push_back(name);
 				} else {
 					other.push_back(name);

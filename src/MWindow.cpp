@@ -1,4 +1,5 @@
 #include "MWindow.h"
+#include "PanelIds.h"
 
 #include <spdlog/spdlog.h>
 
@@ -88,6 +89,17 @@ std::vector<std::string> MWindow::getAllWindowNames() const {
 		names.push_back(pair.first);
 	}
 	return names;
+}
+
+bool MWindow::isDocumentWindow(const std::string& title, const ImGuiPanel* panel) {
+	if (panel && panel->getCategory() == "Documents") {
+		return true;
+	}
+	return title.find(panel::kDocIdPrefix) != std::string::npos ||
+		   title.find("###pixel.doc.") != std::string::npos ||
+		   title.find("###relay.doc.") != std::string::npos ||
+		   title.find("###vector.doc.") != std::string::npos ||
+		   title.find("###vector.artboard") != std::string::npos;
 }
 
 } // namespace rigkit

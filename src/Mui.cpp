@@ -1430,8 +1430,15 @@ void Mui::RigVisibility_WriteAll(ImGuiContext*, ImGuiSettingsHandler* handler,
 		return;
 	}
 	out_buf->appendf("[%s][Windows]\n", handler->TypeName);
-	for (const auto& name : ui->getWindowManager()->getAllWindowNames()) {
-		const bool visible = ui->getWindowManager()->getWindowVisibility(name);
+	auto* wm = ui->getWindowManager();
+	for (const auto& name : wm->getAllWindowNames()) {
+		auto panel = wm->getWindow<ImGuiPanel>(name);
+		// Workspaces persist tool chrome, never transient per-document tabs or unlisted panels.
+		if ((panel && !panel->isListedInWindowMenu()) ||
+			MWindow::isDocumentWindow(name, panel.get())) {
+			continue;
+		}
+		const bool visible = wm->getWindowVisibility(name);
 		out_buf->appendf("%s=%d\n", name.c_str(), visible ? 1 : 0);
 	}
 	out_buf->append("\n");
@@ -1485,16 +1492,28 @@ void Mui::applyPendingWindowVisibility() {
 		return;
 	}
 	m_applyPendingVisibility = false;
-	// Presets list the windows they want. Hide everything, then show
-	// only names marked visible. Inis without [RigVisibility] leave visibility.
+	// Presets list the chrome panels they want. Hide unlisted chrome, then show
+	// only names marked visible. Document windows stay managed by their session
+	// owner so loading a workspace never hides an open document tab.
+	auto skipPanel = [&](const std::string& name) {
+		auto panel = m_windowManager->getWindow<ImGuiPanel>(name);
+		return (panel && !panel->isListedInWindowMenu()) ||
+			   MWindow::isDocumentWindow(name, panel.get());
+	};
 	if (m_rigVisibilitySectionSeen) {
 		for (const auto& name : m_windowManager->getAllWindowNames()) {
+			if (skipPanel(name)) {
+				continue;
+			}
 			const auto it = m_pendingVisibility.find(name);
 			const bool visible = it != m_pendingVisibility.end() && it->second;
 			m_windowManager->setWindowVisible(name, visible);
 		}
 	} else {
 		for (const auto& name : m_windowManager->getAllWindowNames()) {
+			if (skipPanel(name)) {
+				continue;
+			}
 			const auto it = m_pendingVisibility.find(name);
 			if (it != m_pendingVisibility.end()) {
 				m_windowManager->setWindowVisible(name, it->second);

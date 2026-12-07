@@ -59,6 +59,10 @@ class MWindow {
 	std::vector<std::string> getAllWindowNames() const;
 	bool getWindowVisibility(const std::string& title);
 
+	/** @brief True for document windows (category "Documents" or ###*.doc.* / ###vector.artboard).
+	 */
+	static bool isDocumentWindow(const std::string& title, const ImGuiPanel* panel = nullptr);
+
   private:
 	std::unordered_map<std::string, std::shared_ptr<ImGuiPanel>> m_windowMap;
 	RigKitEngine* m_engine = nullptr;
