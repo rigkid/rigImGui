@@ -51,7 +51,10 @@ Before writing any 2D editor chrome, rulers, guides, pickers, or layer widgets i
 | Concept | Shared header / entry | Not this |
 |---------|-----------------------|----------|
 | Rulers and `CGuide` guidelines (ticks, drag-out, move, drop-to-delete, RMB unit menu) | `Rulers.h` (`drawRulers`, `drawGuides`, `handleRulersAndGuidesInput`, `pickGuide`, `clearGuides`) reading `CSpatialFrame` | Per-app `drawBedRulers` / `drawGuides` / invisible ruler hit windows |
-| 2D TRS handles on selected entity | `Handle2D.h` | Per-app selection handles |
+| 2D canvas pan / zoom / fit, grid, page/margin/bleed/slug sheets, marquee, tool cursor | `Canvas2D.h` (`CanvasView2D`, `CanvasMap2D`, `canvasHandleNavigation`, `canvasFit`, `drawCanvasGrid`, `drawCanvasSheet`, `drawCanvasSheetGuides`, `drawCanvasMarquee`, `drawCanvasToolCursor`) reading `CSpatialFrame` | Per-app `m_viewZoom/Pan`, `CBedView::yUp`, `SurfaceView`, hand-rolled cursor badges |
+| Bezier path outline, anchors, tangent handles, pen preview and rubber band | `PathChrome.h` (`drawPathOutline`, `drawPathAnchors`, `drawPenPreview`, `drawPenRubberBand`, `pathChromeHitContent`) over `ecs::CPath` | Per-app Bezier knob/handle drawers |
+| 2D 8-handle scale + rotate transform gizmo and numeric X/Y/W/H/Rotate fields | `Gizmo2D.h` (`Gizmo2D`, `BoxXform2D`, `GizmoNumeric2D`, `gizmoScreenHandlePoints`, `gizmoHitScreenHandle`, `gizmoDrawScreenHandles`) over `CanvasMap2D` | Per-app `SurfaceGizmo`, `frameHandlePoints`, `m_xformDrag` / `m_cropDrag` |
+| 2D TRS handles on selected entity (legacy wrapper) | `Handle2D.h` | Per-app selection handles |
 | 3x3 origin / reference anchor grid | `AnchorPad.h` | Hand-rolled 9-button anchor pads |
 | Authored numeric inputs with math expressions | `ImGuiExpr.h` (`DragFloatExpr`, `DragIntExpr`, ...) | Raw `ImGui::DragFloat` for authored properties |
 | DPI-scaled 1x metrics | `UiDpi.h` (`uiPx`, `uiSize`, `uiHitSize`, `uiClampToWork`) | Private `m_dpiScale` multipliers |

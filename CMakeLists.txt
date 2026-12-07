@@ -120,6 +120,12 @@ set(PACK_SOURCES
     src/PresentImage.h
     src/Rulers.cpp
     src/Rulers.h
+    src/Canvas2D.cpp
+    src/Canvas2D.h
+    src/PathChrome.cpp
+    src/PathChrome.h
+    src/Gizmo2D.cpp
+    src/Gizmo2D.h
     src/Handle2D.cpp
     src/Handle2D.h
     src/AnchorPad.cpp
