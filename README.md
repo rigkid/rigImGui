@@ -59,6 +59,7 @@ Before writing any 2D editor chrome, rulers, guides, pickers, or layer widgets i
 | Fill / stroke color swatches | `DualColorSlots.h` | Per-app dual swatch widgets |
 | Layer visibility / lock toggles | `LayerEyeLock.h` | Per-app eye/lock buttons |
 | Reorderable stack / layer rows | `StackListChrome.h`, `ReorderDragDrop.h` | Hand-rolled drag-drop list chrome |
+| Shared dock slot windows | `PanelIds.h` + `Mui::registerPanelSlot` | Duplicate dock window IDs |
 | Curves (`CCurve`) and plots | `CurveEditor` (`rigVectorEditorCurve`) and `ImPlot` | Hand-rolled `ImDrawList` graphs |
 | Native file open / save dialogs | `FileDialogs.h` | Per-app OS dialog wrappers |
 | Keyboard shortcuts + remapping | `ShortcutManager.h`, `ShortcutsPanel.h` | Hardcoded global shortcut tables |
@@ -144,6 +145,24 @@ void MyApp::setup() {
     }
 }
 ```
+
+### Basic Slot Windows (`PanelIds.h` + `SlotPanel`)
+
+Shared host windows use canonical `Title###host.<role>` IDs in `PanelIds.h` (`panel::kBrushes`, `panel::kBrushSettings`, `panel::kColor`, `panel::kLibrary`, `panel::kTools`, `panel::kToolbar`). Document tabs use `Title###doc.<id>` (`panel::kDocIdPrefix`). Domain-only windows use `Title###<pack>.<panel>`.
+
+Packs register drawers into shared basic windows with `Mui::registerPanelSlot`. When one slot is available it draws directly with no extra tab bar; when two or more packs register into the same window it renders as tabs automatically:
+
+```cpp
+#include "Mui.h"
+#include "PanelIds.h"
+
+mui->registerPanelSlot(
+	rigkit::panel::kBrushes,
+	{"pixel.brushes", "Pixel", [this] { drawBrushes(); }, [this] { drawBrushesFooter(); }},
+	"Pixel");
+```
+
+Unregister in pack `cleanup()` via `mui->unregisterPanelSlot(rigkit::panel::kBrushes, "pixel.brushes")`.
 
 ## Creating Custom Windows
 

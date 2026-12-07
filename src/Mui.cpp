@@ -1819,6 +1819,37 @@ void Mui::setFirstRunHostDockLayout(std::vector<std::string> extraRightWindows) 
 
 void Mui::showPreferences() { addHostPanel(HostPanel::Preferences); }
 
+std::shared_ptr<SlotPanel> Mui::ensureSlotPanel(const std::string& windowName,
+												const std::string& category) {
+	if (!m_windowManager || windowName.empty()) {
+		return nullptr;
+	}
+	if (auto existing = m_windowManager->getWindow<SlotPanel>(windowName)) {
+		return existing;
+	}
+	auto panel = m_windowManager->createWindow<SlotPanel>(windowName);
+	if (panel && !category.empty()) {
+		panel->setCategory(category);
+	}
+	return panel;
+}
+
+void Mui::registerPanelSlot(const std::string& windowName, PanelSlot slot,
+							const std::string& category) {
+	if (auto panel = ensureSlotPanel(windowName, category)) {
+		panel->registerSlot(std::move(slot));
+	}
+}
+
+void Mui::unregisterPanelSlot(const std::string& windowName, const std::string& slotId) {
+	if (!m_windowManager || windowName.empty() || slotId.empty()) {
+		return;
+	}
+	if (auto panel = m_windowManager->getWindow<SlotPanel>(windowName)) {
+		panel->unregisterSlot(slotId);
+	}
+}
+
 void Mui::showNotification(const std::string& message, NotificationType type, float duration) {
 	float seconds = duration;
 	if (seconds < 0.f) {

@@ -61,6 +61,9 @@ set(PACK_SOURCES
     src/MWindow.h
     src/ImGuiPanel.cpp
     src/ImGuiPanel.h
+    src/PanelIds.h
+    src/SlotPanel.cpp
+    src/SlotPanel.h
     src/HostMenuBar.cpp
     src/HostMenuBar.h
     src/LogWindow.cpp

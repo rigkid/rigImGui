@@ -17,8 +17,10 @@
 #include "HostMenuBar.h"
 #include "ImGuiStyleKit.h"
 #include "MWindow.h"
+#include "PanelIds.h"
 #include "Rulers.h"
 #include "ShortcutManager.h"
+#include "SlotPanel.h"
 #include "StatusBar.h"
 #include "TtfKern.h"
 
@@ -317,7 +319,26 @@ class Mui : public IMui {
 	void setFirstRunHostDockLayout(std::vector<std::string> extraRightWindows = {});
 
 	/// Window title/id of the shared host tool rail (`renderToolRail`).
-	static constexpr const char* kToolRailWindowName = "Toolbar###host.toolbar";
+	static constexpr const char* kToolRailWindowName = panel::kToolbar;
+
+	/**
+	 * @brief Create (if needed) a basic host `SlotPanel` identified by @p windowName.
+	 * @details Use canonical IDs from `PanelIds.h` (e.g. `panel::kBrushes`,
+	 * `panel::kBrushSettings`, `panel::kLibrary`). Does not change visibility if
+	 * the window already exists.
+	 */
+	std::shared_ptr<SlotPanel> ensureSlotPanel(const std::string& windowName,
+											   const std::string& category = "Tools");
+	/**
+	 * @brief Register a pack drawer into a basic host `SlotPanel`.
+	 * @details Creates the `SlotPanel` on demand if missing. One available slot
+	 * draws directly; two or more slots become tabs inside the same window.
+	 * Re-registering the same `slot.id` replaces the entry.
+	 */
+	void registerPanelSlot(const std::string& windowName, PanelSlot slot,
+						   const std::string& category = "Tools");
+	/** @brief Remove a pack drawer from a basic host `SlotPanel`. */
+	void unregisterPanelSlot(const std::string& windowName, const std::string& slotId);
 
 	/**
 	 * @brief Dock the host tool rail into @p nodeId with its tab bar hidden.
