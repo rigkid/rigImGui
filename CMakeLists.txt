@@ -126,6 +126,8 @@ set(PACK_SOURCES
     src/PathChrome.h
     src/Gizmo2D.cpp
     src/Gizmo2D.h
+    src/CurveEditor.cpp
+    src/CurveEditor.h
     src/Handle2D.cpp
     src/Handle2D.h
     src/AnchorPad.cpp

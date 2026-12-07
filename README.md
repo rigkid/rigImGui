@@ -39,7 +39,7 @@ Apps wire 3D gizmos with `Mui::setGizmoDrawer` (see `example-lowpoly`). Undo his
 
 | Job | One way | Not this |
 |-----|---------|----------|
-| Edit a `CCurve` (drag anchors/handles) | `rigkit::vector_edit::CurveEditor` from **rigVectorEditorCurve** | ImPlot, hand-rolled `ImDrawList` graphs, per-app curve widgets |
+| Edit a `CCurve` (drag anchors/handles) | `rigkit::CurveEditor` (`CurveEditor.h` in **rigImGui**) | ImPlot, hand-rolled `ImDrawList` graphs, per-app curve widgets |
 | Plot data (histogram, scope, analysis) | **ImPlot** (vendored here; `Mui` owns `ImPlot::CreateContext` / `DestroyContext`) | `ImGui::PlotLines`, ad-hoc draw-list charts |
 
 Tone editing for a pixel document lives in the app Adjustments dock, not in Properties custom drawers. See also [rigVectorEditor](../rigVectorEditor/README.md) `CurveEditor`.
@@ -63,7 +63,7 @@ Before writing any 2D editor chrome, rulers, guides, pickers, or layer widgets i
 | Layer visibility / lock toggles | `LayerEyeLock.h` | Per-app eye/lock buttons |
 | Reorderable stack / layer rows | `StackListChrome.h`, `ReorderDragDrop.h` | Hand-rolled drag-drop list chrome |
 | Shared dock slot windows | `PanelIds.h` + `Mui::registerPanelSlot` | Duplicate dock window IDs |
-| Curves (`CCurve`) and plots | `CurveEditor` (`rigVectorEditorCurve`) and `ImPlot` | Hand-rolled `ImDrawList` graphs |
+| Curves (`CCurve`) and plots | `CurveEditor` (`rigImGui`) and `ImPlot` | Hand-rolled `ImDrawList` graphs |
 | Native file open / save dialogs | `FileDialogs.h` | Per-app OS dialog wrappers |
 | Keyboard shortcuts + remapping | `ShortcutManager.h`, `ShortcutsPanel.h` | Hardcoded global shortcut tables |
 | Status bar + notifications | `StatusBar.h`, `Mui::showNotification` | Private bottom status bars |
