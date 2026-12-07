@@ -67,6 +67,7 @@ Before writing any 2D editor chrome, rulers, guides, pickers, or layer widgets i
 | Native file open / save dialogs | `FileDialogs.h` | Per-app OS dialog wrappers |
 | Keyboard shortcuts + remapping | `ShortcutManager.h`, `ShortcutsPanel.h` | Hardcoded global shortcut tables |
 | Status bar + notifications | `StatusBar.h`, `Mui::showNotification` | Private bottom status bars |
+| Selectable / copyable read-only text (single-line and wrapped, drag-select + Ctrl+C + right-click Copy) | `SelectableText.h` (`selectableText`, `selectableTextWrapped`) | Non-copyable `ImGui::TextWrapped` for errors, paths, IDs, or chat transcripts |
 
 ## Core Components
 

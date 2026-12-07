@@ -150,6 +150,8 @@ set(PACK_SOURCES
     src/LayerEyeLock.h
     src/StackListChrome.cpp
     src/StackListChrome.h
+    src/SelectableText.cpp
+    src/SelectableText.h
     src/ImMidiMapperImpl.cpp
 )
 
