@@ -1,6 +1,7 @@
 #include "SlotPanel.h"
 
 #include "StackListChrome.h"
+#include "rigGui.h"
 
 #include <imgui.h>
 #include <algorithm>
@@ -41,14 +42,34 @@ void SlotPanel::setEmptyText(std::string text) { m_emptyText = std::move(text); 
 const PanelSlot* SlotPanel::activeAvailableSlot(std::vector<const PanelSlot*>& outVisible) const {
 	outVisible.clear();
 	outVisible.reserve(m_slots.size());
+
+	gui::ActiveContext ctx;
+	if (auto* engine = getEngine()) {
+		if (auto* shell = guiShell(*engine)) {
+			ctx = shell->activeContext();
+		}
+	}
+
+	bool hasNonFallback = false;
 	for (const auto& s : m_slots) {
 		if (!s.draw) {
+			continue;
+		}
+		if (!ctx.matchesDomain(s.contextDomain)) {
 			continue;
 		}
 		if (s.isAvailable && !s.isAvailable()) {
 			continue;
 		}
+		if (!s.isFallback) {
+			hasNonFallback = true;
+		}
 		outVisible.push_back(&s);
+	}
+	if (hasNonFallback) {
+		outVisible.erase(std::remove_if(outVisible.begin(), outVisible.end(),
+										[](const PanelSlot* s) { return s->isFallback; }),
+						 outVisible.end());
 	}
 	std::stable_sort(outVisible.begin(), outVisible.end(),
 					 [](const PanelSlot* a, const PanelSlot* b) { return a->order < b->order; });
@@ -63,6 +84,24 @@ const PanelSlot* SlotPanel::activeAvailableSlot(std::vector<const PanelSlot*>& o
 		}
 	}
 	return outVisible.front();
+}
+
+float SlotPanel::headerHeight() const {
+	const PanelSlot* active = activeAvailableSlot(m_visibleScratch);
+	if (!active || !active->drawHeader) {
+		return 0.f;
+	}
+	if (active->headerHeight) {
+		return active->headerHeight();
+	}
+	return ImGui::GetFrameHeightWithSpacing();
+}
+
+void SlotPanel::renderHeader() {
+	const PanelSlot* active = activeAvailableSlot(m_visibleScratch);
+	if (active && active->drawHeader) {
+		active->drawHeader();
+	}
 }
 
 float SlotPanel::footerHeight() const {

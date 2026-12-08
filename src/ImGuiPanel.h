@@ -50,6 +50,17 @@ class ImGuiPanel {
 	virtual void renderContents() = 0;
 
 	/**
+	 * @brief Optional strip glued to this window's top edge.
+	 * @details Empty default. Override with headerHeight() > 0; ImGuiPanel then
+	 *          pins the header above the scrolling body child so top controls
+	 *          (opacity, blend mode, search/filter) never scroll away.
+	 */
+	virtual void renderHeader() {}
+
+	/** @brief Reserved header height in pixels. 0 = no pinned header (default). */
+	virtual float headerHeight() const { return 0.f; }
+
+	/**
 	 * @brief Optional strip glued to this window's bottom edge.
 	 * @details Empty default. Override with footerHeight() > 0; ImGuiPanel then
 	 *          reserves that strip so contents cannot scroll it away.

@@ -5,11 +5,11 @@
 #include <vector>
 
 namespace rigkit {
-class IMui;
+class Mui;
 
 /**
  * @brief Reusable font path + optional size control for Preferences / effect UIs.
- * @details Lists TTFs under AppPaths::getFontsDir(), Browse via IMui file dialog.
+ * @details Lists TTFs under AppPaths::getFontsDir(), Browse via Mui file dialog.
  */
 namespace FontPicker {
 
@@ -29,7 +29,7 @@ std::string resolveFontPath(const std::string& pathOrName);
  *        plus FreeType at load time.
  * @return true if path, size, or weight changed this frame (sync edits only).
  */
-bool draw(const char* strId, std::string& path, float* sizePx, IMui* ui,
+bool draw(const char* strId, std::string& path, float* sizePx, Mui* ui,
 		  std::function<void(std::string)> onBrowse = nullptr, float* weight = nullptr);
 
 /**

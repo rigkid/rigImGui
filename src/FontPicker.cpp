@@ -1,9 +1,9 @@
 #include "FontPicker.h"
 
 #include "rendering/U_gladGlfw.h"
-#include "core/IMui.h"
 #include "core/util/AppPaths.h"
 #include "ImGuiExpr.h"
+#include "Mui.h"
 
 #include <imgui.h>
 #include <algorithm>
@@ -69,7 +69,7 @@ std::string resolveFontPath(const std::string& pathOrName) {
 	return {};
 }
 
-bool draw(const char* strId, std::string& path, float* sizePx, IMui* ui,
+bool draw(const char* strId, std::string& path, float* sizePx, Mui* ui,
 		  std::function<void(std::string)> onBrowse, float* weight) {
 	bool changed = false;
 	ImGui::PushID(strId);

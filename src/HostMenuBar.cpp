@@ -37,10 +37,15 @@ void emitEditMenuItem(const Mui::EditMenuAction& row) {
 
 /// Flat rows stay in order; first sight of a @c group opens one submenu for all its members.
 template <typename Row, typename EmitFn>
-void emitMenuRows(const std::vector<Row>& rows, EmitFn emitItem) {
+bool emitMenuRows(const std::vector<Row>& rows, const gui::ActiveContext& ctx, EmitFn emitItem) {
 	std::unordered_set<std::string> emittedGroups;
+	bool emittedAny = false;
 	for (size_t i = 0; i < rows.size(); ++i) {
 		const auto& row = rows[i];
+		if (!ctx.matchesDomain(row.contextDomain)) {
+			continue;
+		}
+		emittedAny = true;
 		if (row.group.empty()) {
 			emitItem(row);
 			continue;
@@ -52,12 +57,23 @@ void emitMenuRows(const std::vector<Row>& rows, EmitFn emitItem) {
 			continue;
 		}
 		for (size_t j = i; j < rows.size(); ++j) {
-			if (rows[j].group == row.group) {
+			if (rows[j].group == row.group && ctx.matchesDomain(rows[j].contextDomain)) {
 				emitItem(rows[j]);
 			}
 		}
 		ImGui::EndMenu();
 	}
+	return emittedAny;
+}
+
+template <typename Row>
+bool hasMatchingRow(const std::vector<Row>& rows, const gui::ActiveContext& ctx) {
+	for (const auto& row : rows) {
+		if (ctx.matchesDomain(row.contextDomain)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 } // namespace
@@ -210,9 +226,8 @@ void HostMenuBar::renderAppMenu() {
 		return;
 	}
 	if (m_ui) {
-		const auto& rows = m_ui->appActions();
-		emitMenuRows(rows, emitFileMenuItem);
-		if (!rows.empty()) {
+		const auto& ctx = m_ui->shell().activeContext();
+		if (emitMenuRows(m_ui->appActions(), ctx, emitFileMenuItem)) {
 			ImGui::Separator();
 		}
 	}
@@ -238,9 +253,8 @@ void HostMenuBar::renderFileMenu() {
 		return;
 	}
 	if (m_ui) {
-		const auto& rows = m_ui->fileActions();
-		emitMenuRows(rows, emitFileMenuItem);
-		if (!rows.empty()) {
+		const auto& ctx = m_ui->shell().activeContext();
+		if (emitMenuRows(m_ui->fileActions(), ctx, emitFileMenuItem)) {
 			ImGui::Separator();
 		}
 
@@ -338,9 +352,9 @@ void HostMenuBar::renderEditMenu() {
 		stack->redo();
 	}
 
-	if (m_ui && !m_ui->editActions().empty()) {
+	if (m_ui && hasMatchingRow(m_ui->editActions(), m_ui->shell().activeContext())) {
 		ImGui::Separator();
-		emitMenuRows(m_ui->editActions(), emitEditMenuItem);
+		emitMenuRows(m_ui->editActions(), m_ui->shell().activeContext(), emitEditMenuItem);
 	}
 
 	if (m_ui && m_ui->editModeEnabled()) {
@@ -355,24 +369,24 @@ void HostMenuBar::renderEditMenu() {
 }
 
 void HostMenuBar::renderItemMenu() {
-	if (!m_ui || m_ui->itemActions().empty()) {
+	if (!m_ui || !hasMatchingRow(m_ui->itemActions(), m_ui->shell().activeContext())) {
 		return;
 	}
 	if (!ImGui::BeginMenu("Item")) {
 		return;
 	}
-	emitMenuRows(m_ui->itemActions(), emitEditMenuItem);
+	emitMenuRows(m_ui->itemActions(), m_ui->shell().activeContext(), emitEditMenuItem);
 	ImGui::EndMenu();
 }
 
 void HostMenuBar::renderImageMenu() {
-	if (!m_ui || m_ui->imageActions().empty()) {
+	if (!m_ui || !hasMatchingRow(m_ui->imageActions(), m_ui->shell().activeContext())) {
 		return;
 	}
 	if (!ImGui::BeginMenu("Image")) {
 		return;
 	}
-	emitMenuRows(m_ui->imageActions(), emitEditMenuItem);
+	emitMenuRows(m_ui->imageActions(), m_ui->shell().activeContext(), emitEditMenuItem);
 	ImGui::EndMenu();
 }
 
@@ -433,9 +447,9 @@ void HostMenuBar::renderViewMenu() {
 		}
 	}
 
-	if (m_ui && !m_ui->viewActions().empty()) {
+	if (m_ui && hasMatchingRow(m_ui->viewActions(), m_ui->shell().activeContext())) {
 		ImGui::Separator();
-		emitMenuRows(m_ui->viewActions(), emitFileMenuItem);
+		emitMenuRows(m_ui->viewActions(), m_ui->shell().activeContext(), emitFileMenuItem);
 	}
 
 	if (m_ui && m_ui->viewMenuExtra()) {

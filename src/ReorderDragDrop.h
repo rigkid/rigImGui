@@ -15,11 +15,12 @@ struct IndexDropResult {
 };
 
 /**
- * @brief Flat-list drag-reorder (pipeline steps, effect chains).
+ * @brief Flat- or nested-list drag-reorder (layers, pipeline steps, effect chains).
  * @details Call immediately after the row's interactive ImGui item.
- * Before/After zones use the top/bottom thirds of [rowMinY, rowMaxY].
+ * Before/After zones use the top/bottom thirds of [rowMinY, rowMaxY];
+ * when @p allowNest is true, the middle third emits DropZone::Into.
  */
 IndexDropResult ReorderDragDropIndexRow(const char* payloadTag, int index, const char* previewLabel,
-										float rowMinY, float rowMaxY);
+										float rowMinY, float rowMaxY, bool allowNest = false);
 
 } // namespace rigkit

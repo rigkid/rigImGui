@@ -1,6 +1,5 @@
 #include "PropertiesWindow.h"
 
-#include "core/IMui.h"
 #include "core/RigKitEngine.h"
 #include "core/util/MSettings.h"
 #include "core/util/UndoStack.h"
@@ -13,6 +12,7 @@
 #include "CTransform.h"
 #include "PropEditors.h"
 #include "UiDpi.h"
+#include "rigGui.h"
 
 #include <imgui.h>
 #include <algorithm>
@@ -99,7 +99,16 @@ void applyPropValue(MEcs& ecs, uint32_t entityId, const std::string& component, 
 } // namespace
 
 PropertiesWindow::PropertiesWindow(const std::string& title, ImGuiWindowFlags flags)
-	: ImGuiPanel(title, flags) {}
+	: SlotPanel(title, flags) {
+	setCategory("Host");
+	PanelSlot hostSlot;
+	hostSlot.id = "host.properties";
+	hostSlot.label = "Properties";
+	hostSlot.order = 100;
+	hostSlot.isFallback = true;
+	hostSlot.draw = [this]() { renderHostProperties(); };
+	registerSlot(std::move(hostSlot));
+}
 
 void PropertiesWindow::setSelectedEntity(uint32_t entity) {
 	if (m_selectedEntity == entity) {
@@ -146,7 +155,7 @@ void PropertiesWindow::setAfterComponentDraw(AfterComponentFn fn) {
 	m_afterComponent = std::move(fn);
 }
 
-void PropertiesWindow::renderContents() {
+void PropertiesWindow::renderHostProperties() {
 	if (getEngine()) {
 		if (auto* ecs = getEngine()->getECSManager()) {
 			m_selectedEntity = kNoEntity;
@@ -280,8 +289,8 @@ void PropertiesWindow::renderAllComponentProperties() {
 
 	// When the host bound an undo stack, committed edits become undo records.
 	UndoStack* undoStack = nullptr;
-	if (auto* ui = getEngine()->getUiManager()) {
-		undoStack = ui->undoStack();
+	if (auto* shell = guiShell(*getEngine())) {
+		undoStack = shell->undoStack();
 	}
 	auto makeCommit = [&](std::string component) -> PropCommitFn {
 		if (!undoStack) {

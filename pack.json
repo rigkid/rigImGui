@@ -6,7 +6,13 @@
   "author": "Rigkid",
   "license": "MIT Rigkid Contributors",
   "description": "rigImGui: RigKit UI pack (Dear ImGui + StyleKit). Implements IMui.",
-  "dependencies": [],
+  "dependencies": [
+    {
+      "name": "rigGui",
+      "url": "https://github.com/rigkid/rigGui.git",
+      "ref": "main"
+    }
+  ],
   "include_paths": [
     "src",
     "third_party/imgui",

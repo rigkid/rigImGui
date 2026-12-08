@@ -37,6 +37,16 @@ endif()
 if(NOT TARGET rigComponent)
 	add_subdirectory("${_rigComponent_dir}" "${CMAKE_BINARY_DIR}/packs/rigComponent")
 endif()
+if(NOT TARGET rigGui)
+	if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../rigGui/CMakeLists.txt")
+		set(_rigGui_dir "${CMAKE_CURRENT_LIST_DIR}/../rigGui")
+	elseif(DEFINED RIGKIT_ROOT AND EXISTS "${RIGKIT_ROOT}/packs/rigGui/CMakeLists.txt")
+		set(_rigGui_dir "${RIGKIT_ROOT}/packs/rigGui")
+	endif()
+	if(_rigGui_dir)
+		add_subdirectory("${_rigGui_dir}" "${CMAKE_BINARY_DIR}/packs/rigGui")
+	endif()
+endif()
 
 # stb_image_write for File to Export PNG (from host GLFW deps).
 set(_stb_write_dir "")
@@ -54,6 +64,7 @@ set(PACK_SOURCES
     src/rigImGui.cpp
     src/rigImGui.h
     src/Mui.cpp
+    src/MuiWorkspaces.cpp
     src/Mui.h
     src/ImGuiStyleKit.cpp
     src/ImGuiStyleKit.h
@@ -61,7 +72,6 @@ set(PACK_SOURCES
     src/MWindow.h
     src/ImGuiPanel.cpp
     src/ImGuiPanel.h
-    src/PanelIds.h
     src/SlotPanel.cpp
     src/SlotPanel.h
     src/HostMenuBar.cpp
@@ -148,6 +158,8 @@ set(PACK_SOURCES
     src/Led.h
     src/LayerEyeLock.cpp
     src/LayerEyeLock.h
+    src/LayerStack.cpp
+    src/LayerStack.h
     src/StackListChrome.cpp
     src/StackListChrome.h
     src/SelectableText.cpp
@@ -156,7 +168,7 @@ set(PACK_SOURCES
 )
 
 add_library(${PACK_NAME} STATIC ${PACK_SOURCES})
-target_link_libraries(${PACK_NAME} PUBLIC rigkit glfw rigComponent)
+target_link_libraries(${PACK_NAME} PUBLIC rigkit glfw rigComponent rigGui)
 # One shared optional-UI gate for every pack that links rigImGui (Gate D /
 # docs/contract/ui.md). Prefer #if defined(RIGKIT_HAS_RIGIMGUI) over per-pack
 # RIGFOO_HAS_IMGUI defines.

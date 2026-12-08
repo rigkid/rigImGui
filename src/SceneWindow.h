@@ -8,8 +8,8 @@ namespace rigkit {
 
 /**
  * @brief Entity list / hierarchy over CRelationship + CSelection.
- * @details TreeNode + parent drag for the host Scene graph. Flat stacks with
- *          eye / preview / mask / footer use StackListChrome (Layers panels);
+ * @details TreeNode + parent drag for the host Scene graph. Layer stacks with
+ *          eye / lock / preview / mask / footer use LayerStack (and StackListChrome);
  *          do not fork a second row grammar here.
  */
 class SceneWindow : public ImGuiPanel {

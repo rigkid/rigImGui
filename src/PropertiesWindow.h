@@ -7,13 +7,13 @@
 #include <vector>
 
 #include "ecs/MEcs.h"
-#include "ImGuiPanel.h"
+#include "SlotPanel.h"
 
 namespace rigkit {
 
 class MSettings;
 
-class PropertiesWindow : public ImGuiPanel {
+class PropertiesWindow : public SlotPanel {
   public:
 	using ExtraDrawer = std::function<void(MEcs& ecs, entt::entity entity)>;
 	/** @brief Optional - when set, the inline editor shows "Open in Code Editor". */
@@ -66,7 +66,7 @@ class PropertiesWindow : public ImGuiPanel {
 	OpenCodeEditorFn m_onOpenCodeEditor;
 	CodeLightEditDrawFn m_codeLightEditDraw;
 
-	void renderContents() override;
+	void renderHostProperties();
 	void renderCodeEditHeightGrip();
 	void loadCodeEditHeight();
 	void saveCodeEditHeight();

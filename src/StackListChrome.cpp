@@ -14,7 +14,7 @@ float stackDepthIndentPx(int depth, float perLevel) {
 	if (depth <= 0) {
 		return 0.f;
 	}
-	return static_cast<float>(depth) * perLevel;
+	return static_cast<float>(depth) * uiPx(perLevel);
 }
 
 void stackRowIndent(int depth, float perLevel, float extraPx) {

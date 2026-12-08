@@ -3,7 +3,7 @@
 namespace rigkit {
 
 IndexDropResult ReorderDragDropIndexRow(const char* payloadTag, int index, const char* previewLabel,
-										float rowMinY, float rowMaxY) {
+										float rowMinY, float rowMaxY, bool allowNest) {
 	IndexDropResult result;
 	result.target = index;
 	const float rowH = rowMaxY - rowMinY;
@@ -21,12 +21,16 @@ IndexDropResult ReorderDragDropIndexRow(const char* payloadTag, int index, const
 	const float mouseY = ImGui::GetIO().MousePos.y;
 	const float zoneH = rowH / 3.0f;
 	DropZone hoverZone = DropZone::After;
-	if (mouseY < rowMinY + zoneH) {
-		hoverZone = DropZone::Before;
-	} else if (mouseY > rowMaxY - zoneH) {
-		hoverZone = DropZone::After;
+	if (allowNest) {
+		if (mouseY < rowMinY + zoneH) {
+			hoverZone = DropZone::Before;
+		} else if (mouseY > rowMaxY - zoneH) {
+			hoverZone = DropZone::After;
+		} else {
+			hoverZone = DropZone::Into;
+		}
 	} else {
-		hoverZone = DropZone::After;
+		hoverZone = (mouseY < rowMinY + rowH * 0.5f) ? DropZone::Before : DropZone::After;
 	}
 
 	ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -34,8 +38,12 @@ IndexDropResult ReorderDragDropIndexRow(const char* payloadTag, int index, const
 	const float winR = winL + ImGui::GetWindowSize().x;
 	const ImU32 kLine = IM_COL32(0, 190, 255, 255);
 
-	const float lineY = (hoverZone == DropZone::Before) ? rowMinY : rowMaxY;
-	dl->AddLine(ImVec2(winL, lineY), ImVec2(winR, lineY), kLine, 2.f);
+	if (hoverZone == DropZone::Into) {
+		dl->AddRect(ImVec2(winL + 1.f, rowMinY), ImVec2(winR - 1.f, rowMaxY), kLine, 2.f, 0, 2.f);
+	} else {
+		const float lineY = (hoverZone == DropZone::Before) ? rowMinY : rowMaxY;
+		dl->AddLine(ImVec2(winL, lineY), ImVec2(winR, lineY), kLine, 2.f);
+	}
 
 	if (const ImGuiPayload* payload =
 			ImGui::AcceptDragDropPayload(payloadTag, ImGuiDragDropFlags_AcceptNoDrawDefaultRect)) {

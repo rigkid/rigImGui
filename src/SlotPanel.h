@@ -10,17 +10,25 @@ namespace rigkit {
 
 /**
  * @brief One registered drawer inside a shared host `SlotPanel`.
- * @details Packs contribute content (e.g. Pixel brushes, Vector brushes) to a
- *          canonical basic window (`panel::kBrushes`, `panel::kLibrary`, ...)
- *          instead of creating colliding windows.
+ * @details Packs contribute content (e.g. Vector layers, Pixel layers, Brushes)
+ *          to a canonical studio window (`panel::kLayers`, `panel::kProperties`,
+ *          `panel::kColor`, `panel::kBrushes`, ...) instead of creating colliding
+ *          windows. Slots may tag `contextDomain` to follow `rigGui::ActiveContext`
+ *          automatically, and host fallback drawers set `isFallback = true` so
+ *          they yield whenever a domain slot is available.
  */
 struct PanelSlot {
-	std::string id;				///< Stable entry id (e.g. "pixel.brushes"); re-register replaces.
+	std::string id;				///< Stable entry id (e.g. "pixel.layers"); re-register replaces.
 	std::string label;			///< Tab label shown when 2+ slots are available in this window.
 	std::function<void()> draw; ///< Body draw callback.
+	std::function<void()> drawHeader; ///< Optional pinned top strip.
+	std::function<float()>
+		headerHeight; ///< Optional header height (default frame height if drawHeader set).
 	std::function<void()> drawFooter;  ///< Optional pinned bottom strip (uses stackFooterHeight()).
 	std::function<bool()> isAvailable; ///< Optional gate; slot is skipped when this returns false.
-	int order = 0;					   ///< Sort order (lower first; ties keep registration order).
+	std::string contextDomain; ///< Empty = global; non-empty = matches GuiShell active domain.
+	int order = 0;			   ///< Sort order (lower first; ties keep registration order).
+	bool isFallback = false;   ///< Hidden automatically whenever any non-fallback slot matches.
 };
 
 /**
@@ -43,6 +51,8 @@ class SlotPanel : public ImGuiPanel {
 	void setEmptyText(std::string text);
 
   protected:
+	void renderHeader() override;
+	float headerHeight() const override;
 	void renderContents() override;
 	void renderFooter() override;
 	float footerHeight() const override;

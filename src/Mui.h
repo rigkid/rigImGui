@@ -23,6 +23,7 @@
 #include "SlotPanel.h"
 #include "StatusBar.h"
 #include "TtfKern.h"
+#include "rigGui.h"
 
 struct GLFWwindow;
 struct ImFontAtlas;
@@ -148,6 +149,7 @@ class Mui : public IMui {
 	/** @brief Alias of pack thumbnail types (see ThumbnailCache.h). */
 	using FileThumbnailPixels = rigkit::FileThumbnailPixels;
 	using FileThumbnailDecoder = rigkit::FileThumbnailDecoder;
+	using FileDialogCallback = gui::FileDialogCallback;
 
 	/** @brief Gizmo op (Select V, Move W, Rotate E, Scale R). ImGui chrome only. */
 	enum class GizmoOp { Select, Translate, Rotate, Scale };
@@ -176,6 +178,15 @@ class Mui : public IMui {
 	const char* chromeId() const override { return "imgui"; }
 
 	RigKitEngine* getRigKitEngine() const override { return m_engine; }
+
+	/// Shared toolkit-free UI shell (commands, active context, surface backend).
+	gui::GuiShell& shell() { return *m_shell; }
+	const gui::GuiShell& shell() const { return *m_shell; }
+
+	/// Active document domain/id driving domain-scoped SlotPanels, tool rail, and menus.
+	void setActiveContext(const std::string& domain, uint64_t docId = 0);
+	const std::string& activeContextDomain() const { return m_shell->activeContext().domain; }
+	uint64_t activeContextDocId() const { return m_shell->activeContext().docId; }
 
 	void setWindowVisibility(const std::string& windowName, bool visible) override;
 	void setWindowVisibilityAll(bool visible) override;
@@ -216,7 +227,7 @@ class Mui : public IMui {
 	 * @param notify When true, show a success/error notification.
 	 * @return False when the name is invalid or the file could not be written.
 	 */
-	bool saveWorkspace(const std::string& name, bool notify = true) override;
+	bool saveWorkspace(const std::string& name, bool notify = true);
 	/**
 	 * @brief Apply a saved workspace at the next frame boundary.
 	 * @details Restores dock layout and, when the file has `[RigVisibility]`,
@@ -226,11 +237,11 @@ class Mui : public IMui {
 	 * @param notify When true, warn if the workspace file is missing.
 	 * @return False when the name is invalid or no such workspace exists.
 	 */
-	bool loadWorkspace(const std::string& name, bool notify = true) override;
+	bool loadWorkspace(const std::string& name, bool notify = true);
 	/// Remove a saved workspace. `Standard` and session `imgui` cannot be deleted.
 	bool deleteWorkspace(const std::string& name);
 	/// Active workspace name; empty when the session layout is unnamed.
-	std::string currentWorkspace() const override { return m_currentWorkspace; }
+	std::string currentWorkspace() const { return m_currentWorkspace; }
 	/// Saved workspace names, sorted (session `imgui.ini` excluded).
 	std::vector<std::string> workspaceNames() const;
 	/// Built-in default workspace name (seeded once from the first settled layout).
@@ -348,17 +359,17 @@ class Mui : public IMui {
 	 */
 	static void dockToolRail(ImGuiID nodeId);
 
-	void setUndoStack(UndoStack* stack) override { m_undoStack = stack; }
-	UndoStack* undoStack() const override { return m_undoStack; }
+	void setUndoStack(UndoStack* stack) { m_shell->commands().setUndoStack(stack); }
+	UndoStack* undoStack() const { return m_shell->commands().undoStack(); }
 
-	void setEditMode(bool enabled) override;
-	bool editMode() const override { return m_editMode; }
+	void setEditMode(bool enabled);
+	bool editMode() const { return m_shell->commands().editMode(); }
 
 	/// Reads the engine's opt-in flag - Mui keeps no copy.
 	bool editModeEnabled() const;
 
 	void openFileDialog(const std::string& title, std::vector<std::string> filters,
-						FileDialogCallback onSelected) override;
+						FileDialogCallback onSelected);
 	/**
 	 * @brief Open dialog that can return more than one file.
 	 * @details Ctrl+click, Shift+click, and Ctrl+A. Save and folder dialogs stay
@@ -368,10 +379,9 @@ class Mui : public IMui {
 	void openFilesDialog(const std::string& title, std::vector<std::string> filters,
 						 std::function<void(const std::vector<std::string>&)> onSelected);
 	void saveFileDialog(const std::string& title, std::vector<std::string> filters,
-						FileDialogCallback onSelected,
-						const std::string& defaultName = {}) override;
+						FileDialogCallback onSelected, const std::string& defaultName = {});
 	void openFolderDialog(const std::string& title, FileDialogCallback onSelected,
-						  const std::string& startDir = {}) override;
+						  const std::string& startDir = {});
 	/**
 	 * @brief Files dropped on the window while no file dialog is open.
 	 * @details The open dialog still takes a drop when it is showing. Paths
@@ -379,10 +389,10 @@ class Mui : public IMui {
 	 */
 	void
 	setUnclaimedFileDropHandler(std::function<void(const std::vector<std::string>& paths)> handler);
-	std::vector<std::string> fileDialogPinnedFolders() const override;
-	void setFileDialogPinnedFolders(const std::vector<std::string>& paths) override;
-	std::string fileDialogView() const override;
-	void setFileDialogView(const std::string& mode) override;
+	std::vector<std::string> fileDialogPinnedFolders() const;
+	void setFileDialogPinnedFolders(const std::vector<std::string>& paths);
+	std::string fileDialogView() const;
+	void setFileDialogView(const std::string& mode);
 	/**
 	 * @brief Register a CPU decoder for file-browser Icons (e.g. `.svg`).
 	 * @details Extension is case-insensitive. Re-register replaces. Not on IMui.
@@ -390,49 +400,64 @@ class Mui : public IMui {
 	void registerFileThumbnailDecoder(const std::string& extension, FileThumbnailDecoder decoder);
 
 	void registerFileAction(const std::string& label, std::function<void()> action,
-							const std::string& shortcut = {},
-							const std::string& group = {}) override;
+							const std::string& shortcut = {}, const std::string& group = {});
+	void registerFileAction(const std::string& label, std::function<void()> action,
+							const std::string& shortcut, const std::string& group,
+							const std::string& contextDomain);
 	void registerAppAction(const std::string& label, std::function<void()> action,
-						   const std::string& shortcut = {},
-						   const std::string& group = {}) override;
-	void noteRecentFile(const std::string& path) override;
-	void clearRecentFiles() override;
-	void setRecentFileOpenHandler(std::function<void(const std::string& path)> handler) override;
-	void registerExportAction(const std::string& label, std::function<void()> action) override;
+						   const std::string& shortcut = {}, const std::string& group = {});
+	void registerAppAction(const std::string& label, std::function<void()> action,
+						   const std::string& shortcut, const std::string& group,
+						   const std::string& contextDomain);
+	void noteRecentFile(const std::string& path);
+	void clearRecentFiles();
+	void setRecentFileOpenHandler(std::function<void(const std::string& path)> handler);
+	void registerExportAction(const std::string& label, std::function<void()> action);
 	void registerToolAction(const std::string& id, const std::string& label,
 							const std::string& shortcut, std::function<bool()> isActive,
 							std::function<void()> action, const std::string& icon = {},
-							const std::string& group = {}) override;
+							const std::string& group = {});
+	void registerToolAction(const std::string& id, const std::string& label,
+							const std::string& shortcut, std::function<bool()> isActive,
+							std::function<void()> action, const std::string& icon,
+							const std::string& group, const std::string& contextDomain);
 
 	/**
 	 * @brief Extra widget on the tool rail, same row as the tool buttons.
 	 * @details @p horizontal is true when the rail is wider than it is tall.
 	 * The same @p id replaces a previous accessory. Does not draw tools.
 	 */
-	void addToolRailAccessory(const std::string& id, std::function<void(bool horizontal)> draw);
+	void addToolRailAccessory(const std::string& id, std::function<void(bool horizontal)> draw,
+							  const std::string& contextDomain = {});
 	void removeToolRailAccessory(const std::string& id);
 	void registerEditAction(const std::string& label, const std::string& shortcut,
 							std::function<bool()> isEnabled, std::function<void()> action,
-							const std::string& group = {}) override;
+							const std::string& group = {});
+	void registerEditAction(const std::string& label, const std::string& shortcut,
+							std::function<bool()> isEnabled, std::function<void()> action,
+							const std::string& group, const std::string& contextDomain);
 	/**
 	 * @brief Register an Image menu row (e.g. Image Size). Not on IMui.
 	 * @details Top-level Image menu appears only when at least one row is registered.
 	 */
 	void registerImageAction(const std::string& label, const std::string& shortcut,
 							 std::function<bool()> isEnabled, std::function<void()> action,
-							 const std::string& group = {});
+							 const std::string& group = {}, const std::string& contextDomain = {});
 	/**
 	 * @brief Register an Item menu row (e.g. Duplicate). Not on IMui.
 	 * @details Top-level Item menu appears only when at least one row is registered.
 	 */
 	void registerItemAction(const std::string& label, const std::string& shortcut,
 							std::function<bool()> isEnabled, std::function<void()> action,
-							const std::string& group = {});
+							const std::string& group = {}, const std::string& contextDomain = {});
 	void registerViewAction(const std::string& label, std::function<void()> action,
 							const std::string& shortcut = {}, const std::string& group = {},
-							std::function<bool()> isChecked = {}) override;
+							std::function<bool()> isChecked = {});
+	void registerViewAction(const std::string& label, std::function<void()> action,
+							const std::string& shortcut, const std::string& group,
+							std::function<bool()> isChecked, const std::string& contextDomain);
 	void registerShortcut(const std::string& id, const std::string& label, const std::string& chord,
-						  std::function<void()> action) override;
+						  std::function<void()> action);
 	/**
 	 * @brief Gizmo op for the tool rail / 2D handles. Not on IMui.
 	 * @details Toolbar rail rows show when Edit Mode is on or a gizmo drawer is set.
@@ -477,8 +502,8 @@ class Mui : public IMui {
 	 * @brief Optional About dialog intro (Help to About). Not on IMui.
 	 * @details Empty keeps the host blurb; non-empty replaces the intro block.
 	 */
-	void setAboutIntro(std::string text) { m_aboutIntro = std::move(text); }
-	const std::string& aboutIntro() const { return m_aboutIntro; }
+	void setAboutIntro(std::string text) { m_shell->commands().setAboutIntro(std::move(text)); }
+	const std::string& aboutIntro() const { return m_shell->commands().aboutIntro(); }
 
 	/**
 	 * @brief Copy non-space monitor cells into @p out, up to @p cap.
@@ -579,42 +604,36 @@ class Mui : public IMui {
 	/** @brief Queue a full-window PNG export after this frame's UI present. */
 	void requestExportPng();
 
-	struct FileMenuAction {
-		std::string label;
-		std::string shortcut;
-		std::string group; ///< Submenu label; empty = top-level row.
-		std::function<void()> action;
-		std::function<bool()> isChecked; ///< Optional; when set, menu shows a checkmark.
-	};
+	using FileMenuAction = gui::MenuAction;
+	using ToolMenuAction = gui::ToolAction;
+	using EditMenuAction = gui::EditAction;
 
-	struct ToolMenuAction {
-		std::string id;
-		std::string label;
-		std::string shortcut;
-		std::string icon;  ///< Icon glyph for the rail; empty = label text.
-		std::string group; ///< Flyout group; empty = standalone rail button.
-		std::function<bool()> isActive;
-		std::function<void()> action;
-	};
-
-	struct EditMenuAction {
-		std::string label;
-		std::string shortcut;
-		std::string group; ///< Submenu label; empty = top-level row.
-		std::function<bool()> isEnabled;
-		std::function<void()> action;
-	};
-
-	const std::vector<FileMenuAction>& fileActions() const { return m_fileActions; }
-	const std::vector<FileMenuAction>& appActions() const { return m_appActions; }
-	const std::vector<FileMenuAction>& viewActions() const { return m_viewActions; }
-	const std::vector<ToolMenuAction>& toolActions() const { return m_toolActions; }
-	const std::vector<EditMenuAction>& editActions() const { return m_editActions; }
-	const std::vector<EditMenuAction>& imageActions() const { return m_imageActions; }
-	const std::vector<EditMenuAction>& itemActions() const { return m_itemActions; }
-	const std::vector<std::string>& recentFiles() const { return m_recentFiles; }
+	const std::vector<FileMenuAction>& fileActions() const {
+		return m_shell->commands().fileActions();
+	}
+	const std::vector<FileMenuAction>& appActions() const {
+		return m_shell->commands().appActions();
+	}
+	const std::vector<FileMenuAction>& viewActions() const {
+		return m_shell->commands().viewActions();
+	}
+	const std::vector<ToolMenuAction>& toolActions() const {
+		return m_shell->commands().toolActions();
+	}
+	const std::vector<EditMenuAction>& editActions() const {
+		return m_shell->commands().editActions();
+	}
+	const std::vector<EditMenuAction>& imageActions() const {
+		return m_shell->commands().imageActions();
+	}
+	const std::vector<EditMenuAction>& itemActions() const {
+		return m_shell->commands().itemActions();
+	}
+	const std::vector<std::string>& recentFiles() const {
+		return m_shell->commands().recentFiles();
+	}
 	const std::function<void(const std::string&)>& recentFileOpenHandler() const {
-		return m_recentOpenHandler;
+		return m_shell->commands().recentFileOpenHandler();
 	}
 
 	/**
@@ -623,8 +642,10 @@ class Mui : public IMui {
 	 * closes the window itself once quitting is fine. Does not intercept the window X or
 	 * Alt+F4 - those are the app's to catch through the window close callback.
 	 */
-	void setQuitHandler(std::function<void()> handler) { m_quitHandler = std::move(handler); }
-	const std::function<void()>& quitHandler() const { return m_quitHandler; }
+	void setQuitHandler(std::function<void()> handler) {
+		m_shell->commands().setQuitHandler(std::move(handler));
+	}
+	const std::function<void()>& quitHandler() const { return m_shell->commands().quitHandler(); }
 
 	/**
 	 * @brief Extra rows at the end of the View menu, drawn while that menu is open.
@@ -634,7 +655,7 @@ class Mui : public IMui {
 	const std::function<void()>& viewMenuExtra() const { return m_viewMenuExtra; }
 
 	const std::vector<std::pair<std::string, std::function<void()>>>& exportActions() const {
-		return m_exportActions;
+		return m_shell->commands().exportActions();
 	}
 
 	UiPrefs& uiPrefs() { return m_uiPrefs; }
@@ -668,6 +689,9 @@ class Mui : public IMui {
 	void persistFileBrowserView();
 	void loadFileBrowserHiddenFromSettings();
 	void persistFileBrowserHidden();
+	void bindShellSurfaceBackend();
+	void syncShellShortcuts();
+	bool loadWorkspaceIniWithAliases(const std::string& path);
 	void persistCurrentWorkspace();
 	void registerVisibilitySettingsHandler();
 	void queueStartupWorkspace();
@@ -694,6 +718,8 @@ class Mui : public IMui {
 	}
 
 	RigKitEngine* m_engine = nullptr;
+	std::shared_ptr<gui::GuiShell> m_shell;
+	size_t m_syncedShellShortcuts = 0;
 	std::unique_ptr<MWindow> m_windowManager;
 	std::unique_ptr<HostMenuBar> m_menuBar;
 	GLFWwindow* m_window = nullptr;
@@ -710,9 +736,7 @@ class Mui : public IMui {
 	std::deque<Notification> m_notifications;
 	std::deque<Modal> m_modals;
 	bool m_aboutOpen = false;
-	std::string m_aboutIntro;
 
-	UndoStack* m_undoStack = nullptr;
 	std::unique_ptr<ImMidiMapper>
 		m_midiMap; ///< Created with the ImGui context, reset before DestroyContext.
 	ShortcutManager m_shortcuts;
@@ -720,7 +744,6 @@ class Mui : public IMui {
 	Progress m_progress;
 	std::function<std::string()> m_menuBarRightStatus;
 	FileDialogs m_fileDialogs;
-	bool m_editMode = false; ///< IN Edit Mode = author panels rendered
 	bool m_defaultShortcutsReady = false;
 	bool m_defaultStatusReady = false;
 	bool m_rulersVisible = false;
@@ -742,28 +765,18 @@ class Mui : public IMui {
 	};
 	std::vector<ViewportOverlay> m_viewportOverlays;
 	int m_nextViewportOverlay = 1;
-	std::vector<FileMenuAction> m_fileActions;
-	std::vector<FileMenuAction> m_appActions;
-	std::vector<FileMenuAction> m_viewActions;
-	std::vector<ToolMenuAction> m_toolActions;
 	struct ToolRailAccessory {
 		std::string id;
 		std::function<void(bool horizontal)> draw;
+		std::string contextDomain;
 	};
 	std::vector<ToolRailAccessory> m_toolRailAccessories;
-	std::vector<EditMenuAction> m_editActions;
-	std::vector<EditMenuAction> m_imageActions;
-	std::vector<EditMenuAction> m_itemActions;
-	std::vector<std::pair<std::string, std::function<void()>>> m_exportActions;
 	std::vector<PreferencesDrawer> m_preferencesDrawers;
 	struct ModalDrawer {
 		std::string id;
 		std::function<void()> draw;
 	};
 	std::vector<ModalDrawer> m_modalDrawers;
-	std::vector<std::string> m_recentFiles;
-	std::function<void(const std::string&)> m_recentOpenHandler;
-	std::function<void()> m_quitHandler;
 	std::function<void()> m_viewMenuExtra;
 	static constexpr int kMaxRecentFiles = 10;
 

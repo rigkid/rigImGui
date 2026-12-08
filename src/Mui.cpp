@@ -79,16 +79,54 @@ std::string themeNameForPrefs(const std::string& resolved) {
 
 namespace rigkit {
 
-namespace {
-bool iniFileHasDocking(const std::string& path);
-}
-
 Mui::Mui() {
+	m_shell = std::make_shared<gui::GuiShell>();
 	m_windowManager = std::make_unique<MWindow>();
 	m_menuBar = std::make_unique<HostMenuBar>(this);
 }
 
 Mui::~Mui() { shutdown(); }
+
+void Mui::setActiveContext(const std::string& domain, uint64_t docId) {
+	m_shell->setActiveContext(domain, docId);
+}
+
+void Mui::bindShellSurfaceBackend() {
+	gui::SurfaceRegistry::Backend b;
+	b.saveWorkspace = [this](const std::string& name, bool notify) {
+		return saveWorkspace(name, notify);
+	};
+	b.loadWorkspace = [this](const std::string& name, bool notify) {
+		return loadWorkspace(name, notify);
+	};
+	b.currentWorkspace = [this]() { return currentWorkspace(); };
+	b.openFileDialog = [this](const std::string& title, std::vector<std::string> filters,
+							  FileDialogCallback cb) {
+		openFileDialog(title, std::move(filters), std::move(cb));
+	};
+	b.openFilesDialog = [this](const std::string& title, std::vector<std::string> filters,
+							   std::function<void(const std::vector<std::string>&)> cb) {
+		openFilesDialog(title, std::move(filters), std::move(cb));
+	};
+	b.saveFileDialog = [this](const std::string& title, std::vector<std::string> filters,
+							  FileDialogCallback cb, const std::string& defaultName) {
+		saveFileDialog(title, std::move(filters), std::move(cb), defaultName);
+	};
+	b.openFolderDialog = [this](const std::string& title, FileDialogCallback cb,
+								const std::string& startDir) {
+		openFolderDialog(title, std::move(cb), startDir);
+	};
+	b.pinnedFolders = [this]() { return fileDialogPinnedFolders(); };
+	b.setPinnedFolders = [this](const std::vector<std::string>& paths) {
+		setFileDialogPinnedFolders(paths);
+	};
+	b.fileDialogView = [this]() { return fileDialogView(); };
+	b.setFileDialogView = [this](const std::string& mode) { setFileDialogView(mode); };
+	b.notify = [this](const std::string& message, NotificationType type, float duration) {
+		showNotification(message, type, duration);
+	};
+	m_shell->surfaces().bindBackend(std::move(b));
+}
 
 void Mui::setRigKitEngine(RigKitEngine* engine) {
 	m_engine = engine;
@@ -99,6 +137,9 @@ void Mui::setRigKitEngine(RigKitEngine* engine) {
 		m_menuBar->setEngine(engine);
 	}
 	if (engine) {
+		m_shell = rigGui::ensureForEngine(*engine);
+		m_syncedShellShortcuts = 0;
+		bindShellSurfaceBackend();
 		m_window = engine->getWindow();
 		loadRecentFilesFromSettings();
 		loadPinnedFoldersFromSettings();
@@ -123,6 +164,9 @@ void Mui::init() {
 }
 
 void Mui::shutdown() {
+	if (m_shell) {
+		m_shell->surfaces().unbindBackend();
+	}
 	if (m_imguiReady) {
 		shutdownImGui();
 	}
@@ -290,7 +334,22 @@ bool Mui::hasActiveToolRail() const {
 	if (!m_toolRailOpen) {
 		return false;
 	}
-	if (m_toolActions.empty() && !gizmoChrome() && m_toolRailAccessories.empty()) {
+	const auto& ctx = m_shell->activeContext();
+	bool anyTool = false;
+	for (const auto& row : m_shell->commands().toolActions()) {
+		if (ctx.matchesDomain(row.contextDomain)) {
+			anyTool = true;
+			break;
+		}
+	}
+	bool anyAcc = false;
+	for (const auto& acc : m_toolRailAccessories) {
+		if (acc.draw && ctx.matchesDomain(acc.contextDomain)) {
+			anyAcc = true;
+			break;
+		}
+	}
+	if (!anyTool && !gizmoChrome() && !anyAcc) {
 		return false;
 	}
 	if (m_windowManager) {
@@ -314,7 +373,13 @@ void Mui::renderToolRail() {
 	if (!hasActiveToolRail()) {
 		return;
 	}
-	const auto& rows = m_toolActions;
+	const auto& ctx = m_shell->activeContext();
+	std::vector<ToolMenuAction> rows;
+	for (const auto& row : m_shell->commands().toolActions()) {
+		if (ctx.matchesDomain(row.contextDomain)) {
+			rows.push_back(row);
+		}
+	}
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	ImGui::SetNextWindowSize(uiSize(480.f, 36.f), ImGuiCond_FirstUseEver);
 	if (vp) {
@@ -619,7 +684,7 @@ void Mui::renderToolRail() {
 		}
 	}
 	for (const auto& accessory : m_toolRailAccessories) {
-		if (!accessory.draw) {
+		if (!accessory.draw || !ctx.matchesDomain(accessory.contextDomain)) {
 			continue;
 		}
 		placeNext(btn);
@@ -644,7 +709,7 @@ void Mui::renderToolRail() {
 void Mui::renderAllWindows() {
 	// Opted in + outside Edit Mode to skip panels (clean canvas). Visibility
 	// flags untouched.
-	if (editModeEnabled() && !m_editMode) {
+	if (editModeEnabled() && !editMode()) {
 		return;
 	}
 	if (m_windowManager) {
@@ -889,8 +954,7 @@ void Mui::render() {
 	if (!m_pendingWorkspaceLoad.empty()) {
 		const std::string path = m_pendingWorkspaceLoad;
 		m_pendingWorkspaceLoad.clear();
-		const bool hasDocking = iniFileHasDocking(path);
-		ImGui::LoadIniSettingsFromDisk(path.c_str());
+		const bool hasDocking = loadWorkspaceIniWithAliases(path);
 		if (hasDocking) {
 			setDockLayoutBuilder(nullptr);
 		} else {
@@ -914,6 +978,7 @@ void Mui::render() {
 	}
 
 	installDefaultShortcuts();
+	syncShellShortcuts();
 	m_shortcuts.handleInput();
 	ensureDefaultStatusSlots();
 
@@ -1279,360 +1344,6 @@ void Mui::registerFontAtlasHook(std::function<void(ImFontAtlas& atlas)> hook) {
 	}
 }
 
-namespace {
-// Workspace names become filenames; keep them portable. "imgui" is the
-// session autosave; "Standard" is the seeded default (deletable only by
-// wiping the file on disk - deleteWorkspace refuses it).
-bool workspaceNameValid(const std::string& name) {
-	if (name.empty() || name == "imgui") {
-		return false;
-	}
-	for (char c : name) {
-		if (c == '/' || c == '\\' || c == ':' || c == '.') {
-			return false;
-		}
-	}
-	return true;
-}
-
-std::filesystem::path workspaceIniPath(const std::string& name) {
-	return std::filesystem::path(AppPaths::getWorkspacesDir()) / (name + ".ini");
-}
-
-// Windows filesystems match "bruno" to "Bruno.ini", case-sensitive hosts (Pi)
-// do not. Resolve to the on-disk casing so both agree on one workspace and
-// the menu checkmark matches workspaceNames().
-std::string resolveWorkspaceCase(const std::string& name) {
-	if (name.empty()) {
-		return name;
-	}
-	std::error_code ec;
-	std::filesystem::directory_iterator it(AppPaths::getWorkspacesDir(), ec);
-	if (ec) {
-		return name;
-	}
-	for (const auto& entry : it) {
-		if (!entry.is_regular_file(ec) || entry.path().extension() != ".ini") {
-			continue;
-		}
-		const std::string stem = entry.path().stem().string();
-		if (stem.size() == name.size() && std::equal(stem.begin(), stem.end(), name.begin(),
-													 [](unsigned char a, unsigned char b) {
-														 return std::tolower(a) == std::tolower(b);
-													 })) {
-			return stem;
-		}
-	}
-	return name;
-}
-
-// True when an ini file holds real state (any `[Section]` header). A missing
-// or comment-only file (the old shipped default) counts as no session.
-bool iniFileHasSections(const std::string& path) {
-	std::ifstream in(path);
-	std::string line;
-	while (std::getline(in, line)) {
-		if (!line.empty() && line[0] == '[') {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool iniFileHasDocking(const std::string& path) {
-	std::ifstream in(path);
-	std::string line;
-	while (std::getline(in, line)) {
-		if (line.rfind("[Docking]", 0) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
-} // namespace
-
-void Mui::installWorkspaceDockSeed() {
-	const auto it = m_workspaceDockBuilders.find(m_currentWorkspace);
-	if (it == m_workspaceDockBuilders.end() || !it->second) {
-		setDockLayoutBuilder(nullptr);
-		return;
-	}
-	const auto seed = it->second;
-	setDockLayoutBuilder([this, seed](ImGuiID id) {
-		if (id == 0) {
-			return;
-		}
-		seed(id);
-		setDockLayoutBuilder(nullptr);
-	});
-}
-
-void Mui::RigVisibility_ClearAll(ImGuiContext*, ImGuiSettingsHandler* handler) {
-	auto* ui = static_cast<Mui*>(handler->UserData);
-	if (!ui) {
-		return;
-	}
-	ui->m_pendingVisibility.clear();
-	ui->m_rigVisibilitySectionSeen = false;
-	ui->m_applyPendingVisibility = false;
-}
-
-void Mui::RigVisibility_ReadInit(ImGuiContext*, ImGuiSettingsHandler* handler) {
-	auto* ui = static_cast<Mui*>(handler->UserData);
-	if (!ui) {
-		return;
-	}
-	ui->m_pendingVisibility.clear();
-	ui->m_rigVisibilitySectionSeen = false;
-}
-
-void* Mui::RigVisibility_ReadOpen(ImGuiContext*, ImGuiSettingsHandler* handler, const char* name) {
-	auto* ui = static_cast<Mui*>(handler->UserData);
-	if (!ui || !name || strcmp(name, "Windows") != 0) {
-		return nullptr;
-	}
-	ui->m_rigVisibilitySectionSeen = true;
-	ui->m_pendingVisibility.clear();
-	return ui;
-}
-
-void Mui::RigVisibility_ReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entry,
-								 const char* line) {
-	auto* ui = static_cast<Mui*>(entry);
-	if (!ui || !line || !line[0]) {
-		return;
-	}
-	const char* eq = strrchr(line, '=');
-	if (!eq || eq == line) {
-		return;
-	}
-	std::string title(line, static_cast<size_t>(eq - line));
-	while (!title.empty() && (title.back() == ' ' || title.back() == '\t')) {
-		title.pop_back();
-	}
-	int visible = 0;
-	if (sscanf(eq + 1, "%d", &visible) == 1) {
-		ui->m_pendingVisibility[title] = (visible != 0);
-	}
-}
-
-void Mui::RigVisibility_ApplyAll(ImGuiContext*, ImGuiSettingsHandler* handler) {
-	auto* ui = static_cast<Mui*>(handler->UserData);
-	if (!ui || !ui->m_rigVisibilitySectionSeen) {
-		return;
-	}
-	ui->m_applyPendingVisibility = true;
-}
-
-void Mui::RigVisibility_WriteAll(ImGuiContext*, ImGuiSettingsHandler* handler,
-								 ImGuiTextBuffer* out_buf) {
-	auto* ui = static_cast<Mui*>(handler->UserData);
-	if (!ui || !ui->getWindowManager() || !out_buf) {
-		return;
-	}
-	out_buf->appendf("[%s][Windows]\n", handler->TypeName);
-	auto* wm = ui->getWindowManager();
-	for (const auto& name : wm->getAllWindowNames()) {
-		auto panel = wm->getWindow<ImGuiPanel>(name);
-		// Workspaces persist tool chrome, never transient per-document tabs or unlisted panels.
-		if ((panel && !panel->isListedInWindowMenu()) ||
-			MWindow::isDocumentWindow(name, panel.get())) {
-			continue;
-		}
-		const bool visible = wm->getWindowVisibility(name);
-		out_buf->appendf("%s=%d\n", name.c_str(), visible ? 1 : 0);
-	}
-	out_buf->append("\n");
-}
-
-void Mui::registerVisibilitySettingsHandler() {
-	ImGuiSettingsHandler handler;
-	handler.TypeName = "RigVisibility";
-	handler.TypeHash = ImHashStr("RigVisibility");
-	handler.ClearAllFn = RigVisibility_ClearAll;
-	handler.ReadInitFn = RigVisibility_ReadInit;
-	handler.ReadOpenFn = RigVisibility_ReadOpen;
-	handler.ReadLineFn = RigVisibility_ReadLine;
-	handler.ApplyAllFn = RigVisibility_ApplyAll;
-	handler.WriteAllFn = RigVisibility_WriteAll;
-	handler.UserData = this;
-	ImGui::AddSettingsHandler(&handler);
-}
-
-bool Mui::workspaceFileExists(const std::string& name) {
-	std::error_code ec;
-	return std::filesystem::exists(workspaceIniPath(name), ec);
-}
-
-void Mui::queueStartupWorkspace() {
-	// The session autosave (imgui.ini) is the source of truth across
-	// restarts - when it holds real state, NewFrame loads it natively and no
-	// snapshot is queued. Named workspaces are explicit presets applied via
-	// loadWorkspace; they only seed the first session.
-	if (!m_iniPath.empty() && iniFileHasSections(m_iniPath)) {
-		return;
-	}
-	m_currentWorkspace = resolveWorkspaceCase(m_currentWorkspace);
-	if (!m_currentWorkspace.empty() && workspaceNameValid(m_currentWorkspace) &&
-		workspaceFileExists(m_currentWorkspace)) {
-		m_pendingWorkspaceLoad = workspaceIniPath(m_currentWorkspace).string();
-		return;
-	}
-	if (workspaceFileExists(kStandardWorkspace)) {
-		m_pendingWorkspaceLoad = workspaceIniPath(kStandardWorkspace).string();
-		m_currentWorkspace = kStandardWorkspace;
-		persistCurrentWorkspace();
-		return;
-	}
-	// No session and no named snapshot - leave dock builders to seed
-	// Standard.ini.
-}
-
-void Mui::applyPendingWindowVisibility() {
-	if (!m_applyPendingVisibility || !m_windowManager) {
-		return;
-	}
-	m_applyPendingVisibility = false;
-	// Presets list the chrome panels they want. Hide unlisted chrome, then show
-	// only names marked visible. Document windows stay managed by their session
-	// owner so loading a workspace never hides an open document tab.
-	auto skipPanel = [&](const std::string& name) {
-		auto panel = m_windowManager->getWindow<ImGuiPanel>(name);
-		return (panel && !panel->isListedInWindowMenu()) ||
-			   MWindow::isDocumentWindow(name, panel.get());
-	};
-	if (m_rigVisibilitySectionSeen) {
-		for (const auto& name : m_windowManager->getAllWindowNames()) {
-			if (skipPanel(name)) {
-				continue;
-			}
-			const auto it = m_pendingVisibility.find(name);
-			const bool visible = it != m_pendingVisibility.end() && it->second;
-			m_windowManager->setWindowVisible(name, visible);
-		}
-	} else {
-		for (const auto& name : m_windowManager->getAllWindowNames()) {
-			if (skipPanel(name)) {
-				continue;
-			}
-			const auto it = m_pendingVisibility.find(name);
-			if (it != m_pendingVisibility.end()) {
-				m_windowManager->setWindowVisible(name, it->second);
-			}
-		}
-	}
-	m_pendingVisibility.clear();
-	m_rigVisibilitySectionSeen = false;
-}
-
-void Mui::maybeSeedStandardWorkspace() {
-	if (m_standardSeedAttempted || !m_imguiReady) {
-		return;
-	}
-	if (workspaceFileExists(kStandardWorkspace)) {
-		m_standardSeedAttempted = true;
-		return;
-	}
-	ImGuiDockNode* node = m_dockspaceId ? ImGui::DockBuilderGetNode(m_dockspaceId) : nullptr;
-	if (!node || !node->IsSplitNode()) {
-		return; // Wait until a builder (or restored ini) settles a split.
-	}
-	m_standardSeedAttempted = true;
-	saveWorkspace(kStandardWorkspace, false);
-}
-
-bool Mui::saveWorkspace(const std::string& name, bool notify) {
-	if (!m_imguiReady || !workspaceNameValid(name)) {
-		return false;
-	}
-	// Re-saving under different casing must overwrite the existing file, not
-	// fork a second one on case-sensitive hosts.
-	const std::string resolved = resolveWorkspaceCase(name);
-	const std::filesystem::path path = workspaceIniPath(resolved);
-	std::error_code ec;
-	std::filesystem::create_directories(path.parent_path(), ec);
-	ImGui::SaveIniSettingsToDisk(path.string().c_str());
-	if (!std::filesystem::exists(path, ec)) {
-		if (notify) {
-			showNotification("Could not save workspace: " + resolved, NotificationType::Error);
-		}
-		return false;
-	}
-	m_currentWorkspace = resolved;
-	persistCurrentWorkspace();
-	if (notify) {
-		showNotification("Workspace saved: " + resolved, NotificationType::Success);
-	}
-	return true;
-}
-
-bool Mui::loadWorkspace(const std::string& name, bool notify) {
-	if (!workspaceNameValid(name)) {
-		return false;
-	}
-	const std::string resolved = resolveWorkspaceCase(name);
-	const std::filesystem::path path = workspaceIniPath(resolved);
-	std::error_code ec;
-	if (!std::filesystem::exists(path, ec)) {
-		if (notify) {
-			showNotification("Workspace not found: " + resolved, NotificationType::Warning);
-		}
-		return false;
-	}
-	// Swapping dock state mid-frame corrupts the open draw pass - defer to
-	// the frame boundary in render(), same as font reloads.
-	m_pendingWorkspaceLoad = path.string();
-	m_currentWorkspace = resolved;
-	persistCurrentWorkspace();
-	return true;
-}
-
-bool Mui::deleteWorkspace(const std::string& name) {
-	const std::string resolved = resolveWorkspaceCase(name);
-	if (!workspaceNameValid(resolved) || resolved == kStandardWorkspace) {
-		return false;
-	}
-	std::error_code ec;
-	const bool removed = std::filesystem::remove(workspaceIniPath(resolved), ec);
-	if (m_currentWorkspace == resolved) {
-		m_currentWorkspace.clear();
-		persistCurrentWorkspace();
-	}
-	return removed && !ec;
-}
-
-std::vector<std::string> Mui::workspaceNames() const {
-	std::vector<std::string> names;
-	std::error_code ec;
-	std::filesystem::directory_iterator it(AppPaths::getWorkspacesDir(), ec);
-	if (ec) {
-		return names;
-	}
-	for (const auto& entry : it) {
-		if (!entry.is_regular_file(ec) || entry.path().extension() != ".ini") {
-			continue;
-		}
-		const std::string stem = entry.path().stem().string();
-		if (stem != "imgui") {
-			names.push_back(stem);
-		}
-	}
-	std::sort(names.begin(), names.end());
-	return names;
-}
-
-void Mui::persistCurrentWorkspace() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	settings->setValue("workspace", m_currentWorkspace);
-	settings->saveToDisk();
-}
-
 const char* Mui::hostPanelTitle(HostPanel panel) {
 	switch (panel) {
 	case HostPanel::Log:
@@ -1824,6 +1535,12 @@ std::shared_ptr<SlotPanel> Mui::ensureSlotPanel(const std::string& windowName,
 	if (!m_windowManager || windowName.empty()) {
 		return nullptr;
 	}
+	if (windowName == panel::kLayers) {
+		return std::dynamic_pointer_cast<SlotPanel>(ensureHostPanel(HostPanel::Layers));
+	}
+	if (windowName == panel::kProperties) {
+		return std::dynamic_pointer_cast<SlotPanel>(ensureHostPanel(HostPanel::Properties));
+	}
 	if (auto existing = m_windowManager->getWindow<SlotPanel>(windowName)) {
 		return existing;
 	}
@@ -1878,7 +1595,7 @@ void Mui::setEditMode(bool on) {
 	if (!editModeEnabled()) {
 		return;
 	}
-	m_editMode = on;
+	m_shell->commands().setEditMode(on);
 }
 
 void Mui::openFileDialog(const std::string& title, std::vector<std::string> filters,
@@ -1911,42 +1628,23 @@ void Mui::registerFileThumbnailDecoder(const std::string& extension, FileThumbna
 }
 
 void Mui::registerFileAction(const std::string& label, std::function<void()> action,
-							 const std::string& shortcut, const std::string& group) {
-	for (auto& row : m_fileActions) {
-		if (row.label == label && row.group == group) {
-			row.shortcut = shortcut;
-			row.action = std::move(action);
-			return;
-		}
-	}
-	m_fileActions.push_back(FileMenuAction{label, shortcut, group, std::move(action)});
+							 const std::string& shortcut, const std::string& group,
+							 const std::string& contextDomain) {
+	m_shell->commands().registerFileAction(label, std::move(action), shortcut, group,
+										   contextDomain);
 }
 
 void Mui::registerAppAction(const std::string& label, std::function<void()> action,
-							const std::string& shortcut, const std::string& group) {
-	for (auto& row : m_appActions) {
-		if (row.label == label && row.group == group) {
-			row.shortcut = shortcut;
-			row.action = std::move(action);
-			return;
-		}
-	}
-	m_appActions.push_back(FileMenuAction{label, shortcut, group, std::move(action)});
+							const std::string& shortcut, const std::string& group,
+							const std::string& contextDomain) {
+	m_shell->commands().registerAppAction(label, std::move(action), shortcut, group, contextDomain);
 }
 
 void Mui::registerViewAction(const std::string& label, std::function<void()> action,
 							 const std::string& shortcut, const std::string& group,
-							 std::function<bool()> isChecked) {
-	for (auto& row : m_viewActions) {
-		if (row.label == label && row.group == group) {
-			row.shortcut = shortcut;
-			row.action = std::move(action);
-			row.isChecked = std::move(isChecked);
-			return;
-		}
-	}
-	m_viewActions.push_back(
-		FileMenuAction{label, shortcut, group, std::move(action), std::move(isChecked)});
+							 std::function<bool()> isChecked, const std::string& contextDomain) {
+	m_shell->commands().registerViewAction(label, std::move(action), shortcut, group,
+										   std::move(isChecked), contextDomain);
 }
 
 namespace {
@@ -2046,28 +1744,49 @@ bool parseMenuChord(const std::string& text, ImGuiKey& key, bool& ctrl, bool& sh
 
 } // namespace
 
+void Mui::syncShellShortcuts() {
+	if (!m_shell) {
+		return;
+	}
+	const auto& list = m_shell->commands().shortcuts();
+	while (m_syncedShellShortcuts < list.size()) {
+		const auto& sc = list[m_syncedShellShortcuts++];
+		ImGuiKey key = ImGuiKey_None;
+		bool ctrl = false;
+		bool shift = false;
+		bool alt = false;
+		parseMenuChord(sc.chord, key, ctrl, shift, alt);
+		m_shortcuts.bind({sc.id, sc.label, key, ctrl, shift, alt, sc.action});
+	}
+}
+
 void Mui::registerShortcut(const std::string& id, const std::string& label,
 						   const std::string& chord, std::function<void()> action) {
 	installDefaultShortcuts();
+	m_shell->commands().registerShortcut(id, label, chord, action);
 	ImGuiKey key = ImGuiKey_None;
 	bool ctrl = false;
 	bool shift = false;
 	bool alt = false;
 	parseMenuChord(chord, key, ctrl, shift, alt);
 	m_shortcuts.bind({id, label, key, ctrl, shift, alt, std::move(action)});
+	m_syncedShellShortcuts = m_shell->commands().shortcuts().size();
 }
 
 void Mui::loadRecentFilesFromSettings() {
-	m_recentFiles.clear();
+	std::vector<std::string> loaded;
 	if (!m_engine) {
+		m_shell->commands().setRecentFiles(loaded);
 		return;
 	}
 	auto* settings = m_engine->getSettingsManager();
 	if (!settings) {
+		m_shell->commands().setRecentFiles(loaded);
 		return;
 	}
 	const json j = settings->getValue("recentFiles");
 	if (!j.is_array()) {
+		m_shell->commands().setRecentFiles(loaded);
 		return;
 	}
 	for (const auto& entry : j) {
@@ -2078,11 +1797,12 @@ void Mui::loadRecentFilesFromSettings() {
 		if (path.empty()) {
 			continue;
 		}
-		m_recentFiles.push_back(path);
-		if (static_cast<int>(m_recentFiles.size()) >= kMaxRecentFiles) {
+		loaded.push_back(path);
+		if (static_cast<int>(loaded.size()) >= kMaxRecentFiles) {
 			break;
 		}
 	}
+	m_shell->commands().setRecentFiles(std::move(loaded));
 }
 
 void Mui::persistRecentFiles() {
@@ -2094,7 +1814,7 @@ void Mui::persistRecentFiles() {
 		return;
 	}
 	json arr = json::array();
-	for (const auto& path : m_recentFiles) {
+	for (const auto& path : m_shell->commands().recentFiles()) {
 		arr.push_back(path);
 	}
 	settings->setValue("recentFiles", arr);
@@ -2226,48 +1946,36 @@ void Mui::noteRecentFile(const std::string& path) {
 	if (path.empty()) {
 		return;
 	}
-	std::error_code ec;
-	std::filesystem::path fp(path);
-	const std::string stored = std::filesystem::weakly_canonical(fp, ec).string();
-	const std::string key = ec ? path : stored;
-	m_recentFiles.erase(std::remove(m_recentFiles.begin(), m_recentFiles.end(), key),
-						m_recentFiles.end());
-	// Also drop any non-canonical duplicate of the same path.
-	if (key != path) {
-		m_recentFiles.erase(std::remove(m_recentFiles.begin(), m_recentFiles.end(), path),
-							m_recentFiles.end());
-	}
-	m_recentFiles.insert(m_recentFiles.begin(), key);
-	if (static_cast<int>(m_recentFiles.size()) > kMaxRecentFiles) {
-		m_recentFiles.resize(static_cast<size_t>(kMaxRecentFiles));
-	}
+	m_shell->commands().noteRecentFile(path);
 	persistRecentFiles();
 }
 
 void Mui::clearRecentFiles() {
-	if (m_recentFiles.empty()) {
+	if (m_shell->commands().recentFiles().empty()) {
 		return;
 	}
-	m_recentFiles.clear();
+	m_shell->commands().clearRecentFiles();
 	persistRecentFiles();
 }
 
 void Mui::setRecentFileOpenHandler(std::function<void(const std::string& path)> handler) {
-	m_recentOpenHandler = std::move(handler);
+	m_shell->commands().setRecentFileOpenHandler(std::move(handler));
 }
 
 void Mui::registerExportAction(const std::string& label, std::function<void()> action) {
-	m_exportActions.emplace_back(label, std::move(action));
+	m_shell->commands().registerExportAction(label, std::move(action));
 }
 
-void Mui::addToolRailAccessory(const std::string& id, std::function<void(bool horizontal)> draw) {
+void Mui::addToolRailAccessory(const std::string& id, std::function<void(bool horizontal)> draw,
+							   const std::string& contextDomain) {
 	for (auto& row : m_toolRailAccessories) {
 		if (row.id == id) {
 			row.draw = std::move(draw);
+			row.contextDomain = contextDomain;
 			return;
 		}
 	}
-	m_toolRailAccessories.push_back(ToolRailAccessory{id, std::move(draw)});
+	m_toolRailAccessories.push_back(ToolRailAccessory{id, std::move(draw), contextDomain});
 }
 
 void Mui::removeToolRailAccessory(const std::string& id) {
@@ -2280,65 +1988,30 @@ void Mui::removeToolRailAccessory(const std::string& id) {
 void Mui::registerToolAction(const std::string& id, const std::string& label,
 							 const std::string& shortcut, std::function<bool()> isActive,
 							 std::function<void()> action, const std::string& icon,
-							 const std::string& group) {
-	for (auto& row : m_toolActions) {
-		if (row.id == id) {
-			row.label = label;
-			row.shortcut = shortcut;
-			row.icon = icon;
-			row.group = group;
-			row.isActive = std::move(isActive);
-			row.action = std::move(action);
-			return;
-		}
-	}
-	m_toolActions.push_back(
-		ToolMenuAction{id, label, shortcut, icon, group, std::move(isActive), std::move(action)});
+							 const std::string& group, const std::string& contextDomain) {
+	m_shell->commands().registerToolAction(id, label, shortcut, std::move(isActive),
+										   std::move(action), icon, group, contextDomain);
 }
 
 void Mui::registerEditAction(const std::string& label, const std::string& shortcut,
 							 std::function<bool()> isEnabled, std::function<void()> action,
-							 const std::string& group) {
-	for (auto& row : m_editActions) {
-		if (row.label == label && row.group == group) {
-			row.shortcut = shortcut;
-			row.isEnabled = std::move(isEnabled);
-			row.action = std::move(action);
-			return;
-		}
-	}
-	m_editActions.push_back(
-		EditMenuAction{label, shortcut, group, std::move(isEnabled), std::move(action)});
+							 const std::string& group, const std::string& contextDomain) {
+	m_shell->commands().registerEditAction(label, shortcut, std::move(isEnabled), std::move(action),
+										   group, contextDomain);
 }
 
 void Mui::registerImageAction(const std::string& label, const std::string& shortcut,
 							  std::function<bool()> isEnabled, std::function<void()> action,
-							  const std::string& group) {
-	for (auto& row : m_imageActions) {
-		if (row.label == label && row.group == group) {
-			row.shortcut = shortcut;
-			row.isEnabled = std::move(isEnabled);
-			row.action = std::move(action);
-			return;
-		}
-	}
-	m_imageActions.push_back(
-		EditMenuAction{label, shortcut, group, std::move(isEnabled), std::move(action)});
+							  const std::string& group, const std::string& contextDomain) {
+	m_shell->commands().registerImageAction(label, shortcut, std::move(isEnabled),
+											std::move(action), group, contextDomain);
 }
 
 void Mui::registerItemAction(const std::string& label, const std::string& shortcut,
 							 std::function<bool()> isEnabled, std::function<void()> action,
-							 const std::string& group) {
-	for (auto& row : m_itemActions) {
-		if (row.label == label && row.group == group) {
-			row.shortcut = shortcut;
-			row.isEnabled = std::move(isEnabled);
-			row.action = std::move(action);
-			return;
-		}
-	}
-	m_itemActions.push_back(
-		EditMenuAction{label, shortcut, group, std::move(isEnabled), std::move(action)});
+							 const std::string& group, const std::string& contextDomain) {
+	m_shell->commands().registerItemAction(label, shortcut, std::move(isEnabled), std::move(action),
+										   group, contextDomain);
 }
 
 void Mui::registerPreferencesDrawer(const std::string& id, const std::string& label,
@@ -2489,7 +2162,7 @@ void Mui::renderMainViewOverlays() {
 			hy = m_contentView->oy;
 			hs = m_contentView->zoomAbs;
 		}
-		drawSelectedHandle2D(*m_engine->getECSManager(), hx, hy, hs, m_gizmoOp, m_undoStack);
+		drawSelectedHandle2D(*m_engine->getECSManager(), hx, hy, hs, m_gizmoOp, undoStack());
 	}
 
 	if (!m_viewportOverlays.empty()) {
@@ -2542,20 +2215,20 @@ void Mui::installDefaultShortcuts() {
 	});
 
 	m_shortcuts.bind({"edit.undo", "Undo", ImGuiKey_Z, true, false, false, [this] {
-						  if (m_undoStack && m_undoStack->canUndo()) {
-							  m_undoStack->undo();
+						  if (UndoStack* stack = undoStack(); stack && stack->canUndo()) {
+							  stack->undo();
 						  }
 					  }});
 	m_shortcuts.bind({"edit.redo", "Redo", ImGuiKey_Y, true, false, false, [this] {
-						  if (m_undoStack && m_undoStack->canRedo()) {
-							  m_undoStack->redo();
+						  if (UndoStack* stack = undoStack(); stack && stack->canRedo()) {
+							  stack->redo();
 						  }
 					  }});
 	// Opt-in is a setup()-time call, so it is already settled by the first
 	// frame.
 	if (editModeEnabled()) {
 		m_shortcuts.bind({"view.edit_mode", kEditModeStatus, ImGuiKey_E, true, false, false,
-						  [this] { setEditMode(!m_editMode); }});
+						  [this] { setEditMode(!editMode()); }});
 	}
 	if (gizmoChrome()) {
 		m_shortcuts.bind({"tools.select", "Select", ImGuiKey_V, false, false, false,
@@ -2960,7 +2633,7 @@ void Mui::renderStatusBar() {
 		if (!fpsText.empty()) {
 			leftReserve += ImGui::CalcTextSize(fpsText.c_str()).x;
 		}
-		if (m_editMode) {
+		if (editMode()) {
 			if (leftReserve > 0.f) {
 				leftReserve += sectionGap;
 			}
@@ -3032,7 +2705,7 @@ void Mui::renderStatusBar() {
 				advanceLeft(ImGui::CalcTextSize(shown.c_str()).x);
 			}
 		}
-		if (m_editMode && cursorX < leftMaxX) {
+		if (editMode() && cursorX < leftMaxX) {
 			bool clipped = false;
 			const std::string shown = fitStatusText(kEditModeStatus, leftMaxX - cursorX, clipped);
 			if (!shown.empty()) {

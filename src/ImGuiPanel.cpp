@@ -42,13 +42,20 @@ void ImGuiPanel::render() {
 		m_focusOnShow = false;
 	}
 	if (ImGui::Begin(m_title.c_str(), &m_isOpen, m_windowFlags)) {
+		const float hh = headerHeight();
 		const float fh = footerHeight();
-		if (fh > 0.f) {
-			ImGui::BeginChild("##ImGuiPanel_body", ImVec2(0.f, -fh), ImGuiChildFlags_None,
-							  ImGuiWindowFlags_NoScrollbar);
+		if (hh > 0.f) {
+			renderHeader();
+		}
+		if (hh > 0.f || fh > 0.f) {
+			ImGui::BeginChild("##ImGuiPanel_body", ImVec2(0.f, fh > 0.f ? -fh : 0.f),
+							  ImGuiChildFlags_None,
+							  fh > 0.f ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None);
 			renderContents();
 			ImGui::EndChild();
-			renderFooter();
+			if (fh > 0.f) {
+				renderFooter();
+			}
 		} else {
 			renderContents();
 		}
