@@ -203,7 +203,7 @@ void CameraViewWindow::renderContents() {
 	}
 
 	float dpi = 1.f;
-	if (auto* mui = authorMui(*engine)) {
+	if (auto* mui = rigImGui::mui(engine)) {
 		dpi = mui->dpiScale();
 	}
 	int tw = static_cast<int>(avail.x * dpi + 0.5f);

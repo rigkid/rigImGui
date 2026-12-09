@@ -38,7 +38,7 @@ void ThemePanel::renderContents() {
 
 void ThemePanel::renderThemeControls() {
 	ImGui::TextUnformatted("Base");
-	Mui* ui = getEngine() ? authorMui(*getEngine()) : nullptr;
+	Mui* ui = rigImGui::mui(getEngine());
 
 	const int current = ui ? static_cast<int>(ui->getImGuiTheme()) : -1;
 
@@ -69,7 +69,7 @@ void ThemePanel::renderThemeControls() {
 }
 
 void ThemePanel::renderThemeFileControls() {
-	Mui* ui = getEngine() ? authorMui(*getEngine()) : nullptr;
+	Mui* ui = rigImGui::mui(getEngine());
 	if (!ui) {
 		return;
 	}
@@ -104,7 +104,7 @@ void ThemePanel::renderThemeFileControls() {
 }
 
 void ThemePanel::renderFontControls() {
-	Mui* ui = getEngine() ? authorMui(*getEngine()) : nullptr;
+	Mui* ui = rigImGui::mui(getEngine());
 	if (!ui) {
 		return;
 	}

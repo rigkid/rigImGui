@@ -23,14 +23,15 @@ class rigImGui : public IPack {
 	 */
 	Mui* mui() const { return m_ui; }
 
+	/**
+	 * @brief Active ImGui fulfillment for @p engine, or null when idle / not imgui.
+	 * @details Prefer holding the result on the app; re-read in `onUiAttached`.
+	 */
+	static Mui* mui(RigKitEngine& engine);
+	static Mui* mui(RigKitEngine* engine) { return engine ? mui(*engine) : nullptr; }
+
   private:
 	Mui* m_ui = nullptr;
 };
-
-/**
- * @brief Author ImGui chrome for @p engine, or null when idle / not imgui.
- * @details Prefer holding the result on the app; re-read in `onUiAttached`.
- */
-Mui* authorMui(RigKitEngine& engine);
 
 } // namespace rigkit

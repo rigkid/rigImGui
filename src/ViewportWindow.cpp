@@ -73,7 +73,7 @@ void ViewportWindow::renderContents() {
 					"No texture - call ViewportWindow::setTexture");
 	}
 
-	Mui* ui = getEngine() ? authorMui(*getEngine()) : nullptr;
+	Mui* ui = rigImGui::mui(getEngine());
 	const float dpi = ui ? ui->dpiScale() : 1.f;
 	int localUnit = 0;
 	int& rulerUnit = ui ? ui->uiPrefs().rulerUnit : localUnit;

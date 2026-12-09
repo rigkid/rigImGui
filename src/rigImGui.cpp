@@ -83,7 +83,7 @@ void rigImGui::cleanup() {
 	m_ui = nullptr;
 }
 
-Mui* authorMui(RigKitEngine& engine) {
+Mui* rigImGui::mui(RigKitEngine& engine) {
 	if (engine.uiChrome() != "imgui") {
 		return nullptr;
 	}

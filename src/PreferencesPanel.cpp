@@ -78,7 +78,7 @@ void PreferencesPanel::renderContents() {
 		return;
 	}
 
-	auto* mui = authorMui(*engine);
+	auto* mui = rigImGui::mui(engine);
 	std::vector<PrefCategory> categories;
 	if (mui) {
 		for (const auto& drawer : mui->preferencesDrawers()) {

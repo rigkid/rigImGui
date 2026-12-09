@@ -400,15 +400,11 @@ class Mui : public IMui {
 	void registerFileThumbnailDecoder(const std::string& extension, FileThumbnailDecoder decoder);
 
 	void registerFileAction(const std::string& label, std::function<void()> action,
-							const std::string& shortcut = {}, const std::string& group = {});
-	void registerFileAction(const std::string& label, std::function<void()> action,
-							const std::string& shortcut, const std::string& group,
-							const std::string& contextDomain);
+							const std::string& shortcut = {}, const std::string& group = {},
+							const std::string& contextDomain = {});
 	void registerAppAction(const std::string& label, std::function<void()> action,
-						   const std::string& shortcut = {}, const std::string& group = {});
-	void registerAppAction(const std::string& label, std::function<void()> action,
-						   const std::string& shortcut, const std::string& group,
-						   const std::string& contextDomain);
+						   const std::string& shortcut = {}, const std::string& group = {},
+						   const std::string& contextDomain = {});
 	void noteRecentFile(const std::string& path);
 	void clearRecentFiles();
 	void setRecentFileOpenHandler(std::function<void(const std::string& path)> handler);
@@ -416,11 +412,7 @@ class Mui : public IMui {
 	void registerToolAction(const std::string& id, const std::string& label,
 							const std::string& shortcut, std::function<bool()> isActive,
 							std::function<void()> action, const std::string& icon = {},
-							const std::string& group = {});
-	void registerToolAction(const std::string& id, const std::string& label,
-							const std::string& shortcut, std::function<bool()> isActive,
-							std::function<void()> action, const std::string& icon,
-							const std::string& group, const std::string& contextDomain);
+							const std::string& group = {}, const std::string& contextDomain = {});
 
 	/**
 	 * @brief Extra widget on the tool rail, same row as the tool buttons.
@@ -432,10 +424,7 @@ class Mui : public IMui {
 	void removeToolRailAccessory(const std::string& id);
 	void registerEditAction(const std::string& label, const std::string& shortcut,
 							std::function<bool()> isEnabled, std::function<void()> action,
-							const std::string& group = {});
-	void registerEditAction(const std::string& label, const std::string& shortcut,
-							std::function<bool()> isEnabled, std::function<void()> action,
-							const std::string& group, const std::string& contextDomain);
+							const std::string& group = {}, const std::string& contextDomain = {});
 	/**
 	 * @brief Register an Image menu row (e.g. Image Size). Not on IMui.
 	 * @details Top-level Image menu appears only when at least one row is registered.
@@ -452,10 +441,8 @@ class Mui : public IMui {
 							const std::string& group = {}, const std::string& contextDomain = {});
 	void registerViewAction(const std::string& label, std::function<void()> action,
 							const std::string& shortcut = {}, const std::string& group = {},
-							std::function<bool()> isChecked = {});
-	void registerViewAction(const std::string& label, std::function<void()> action,
-							const std::string& shortcut, const std::string& group,
-							std::function<bool()> isChecked, const std::string& contextDomain);
+							std::function<bool()> isChecked = {},
+							const std::string& contextDomain = {});
 	void registerShortcut(const std::string& id, const std::string& label, const std::string& chord,
 						  std::function<void()> action);
 	/**
