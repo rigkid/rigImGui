@@ -1,6 +1,7 @@
 #pragma once
 
 #include <imgui.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>

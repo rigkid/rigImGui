@@ -12,6 +12,7 @@
 
 #include <imgui.h>
 #include <algorithm>
+#include <cstdint>
 
 namespace rigkit {
 
