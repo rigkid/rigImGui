@@ -1,4 +1,5 @@
 #include "DualColorSlots.h"
+#include "PresentImage.h"
 
 #include <IconsFontAwesome5.h>
 #include <algorithm>
@@ -20,20 +21,6 @@ ImU32 toImU32(const glm::vec4& c) {
 					static_cast<int>(std::lround(std::clamp(c.a, 0.f, 1.f) * 255.f)));
 }
 
-void drawChecker(ImDrawList* dl, ImVec2 min, ImVec2 max) {
-	const ImU32 a = IM_COL32(180, 180, 180, 90);
-	const ImU32 b = IM_COL32(90, 90, 90, 90);
-	constexpr float s = 4.f;
-	for (float y = min.y; y < max.y; y += s) {
-		for (float x = min.x; x < max.x; x += s) {
-			const int ix = static_cast<int>((x - min.x) / s);
-			const int iy = static_cast<int>((y - min.y) / s);
-			dl->AddRectFilled(ImVec2(x, y), ImVec2(std::min(x + s, max.x), std::min(y + s, max.y)),
-							  ((ix + iy) & 1) ? a : b);
-		}
-	}
-}
-
 void drawChip(ImDrawList* dl, ImVec2 min, ImVec2 max, const glm::vec4& color, bool active,
 			  bool enabled, const char* label) {
 	if (!enabled) {
@@ -45,7 +32,8 @@ void drawChip(ImDrawList* dl, ImVec2 min, ImVec2 max, const glm::vec4& color, bo
 					0, active ? 2.5f : 1.25f);
 	} else {
 		if (color.a < 0.98f) {
-			drawChecker(dl, min, max);
+			drawCheckerboard(dl, min, max, 4.f, IM_COL32(90, 90, 90, 90),
+							 IM_COL32(180, 180, 180, 90));
 		}
 		dl->AddRectFilled(min, max, toImU32(color), 2.f);
 		const ImU32 border = active ? IM_COL32(70, 160, 255, 255) : contrastingBorder(color);

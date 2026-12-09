@@ -11,8 +11,31 @@
 #include "rendering/TextureYOrigin.h"
 
 #include <imgui.h>
+#include <algorithm>
 
 namespace rigkit {
+
+/**
+ * @brief Draw an alpha checkerboard clipped to `[p0, p1]`.
+ * @details Shared by LayerStack, DualColorSlots, and image/swatch chrome.
+ */
+inline void drawCheckerboard(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float step,
+							 ImU32 c0 = IM_COL32(72, 72, 76, 255),
+							 ImU32 c1 = IM_COL32(52, 52, 56, 255)) {
+	if (!dl || p1.x <= p0.x || p1.y <= p0.y) {
+		return;
+	}
+	const float s = std::max(3.f, step);
+	dl->PushClipRect(p0, p1, true);
+	for (float y = p0.y; y < p1.y; y += s) {
+		const int iy = static_cast<int>((y - p0.y) / s);
+		for (float x = p0.x; x < p1.x; x += s) {
+			const int ix = static_cast<int>((x - p0.x) / s);
+			dl->AddRectFilled(ImVec2(x, y), ImVec2(x + s, y + s), ((ix + iy) & 1) ? c1 : c0);
+		}
+	}
+	dl->PopClipRect();
+}
 
 /**
  * @brief Draw a GL texture into an ImGui draw list with upright screen Y.
