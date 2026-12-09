@@ -170,8 +170,7 @@ set(PACK_SOURCES
 add_library(${PACK_NAME} STATIC ${PACK_SOURCES})
 target_link_libraries(${PACK_NAME} PUBLIC rigkit glfw rigComponent rigGui)
 # One shared optional-UI gate for every pack that links rigImGui (Gate D /
-# docs/contract/ui.md). Prefer #if defined(RIGKIT_HAS_RIGIMGUI) over per-pack
-# RIGFOO_HAS_IMGUI defines.
+# docs/contract/ui.md). Prefer #if defined(RIGKIT_HAS_RIGIMGUI) over per-pack defines.
 target_compile_definitions(${PACK_NAME} PUBLIC RIGKIT_HAS_RIGIMGUI=1)
 if(WIN32)
 	target_link_libraries(${PACK_NAME} PRIVATE Psapi)
