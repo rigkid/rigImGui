@@ -1,8 +1,9 @@
 #include "FileDialogs.h"
 
 #include <GLFW/glfw3.h>
-
 #include <cctype>
+
+#include "core/util/MSettings.h"
 
 namespace rigkit {
 namespace {
@@ -392,6 +393,7 @@ void FileDialogs::tick() {
 			m_folder.SetPinnedQuickAccess(pins);
 		}
 		m_pinsChanged = true;
+		persistPinnedFolders();
 	}
 	if (browser.ConsumeViewModeChanged()) {
 		const auto mode = browser.GetViewMode();
@@ -405,6 +407,7 @@ void FileDialogs::tick() {
 			m_folder.SetViewMode(mode);
 		}
 		m_viewChanged = true;
+		persistFileBrowserView();
 	}
 	if (browser.ConsumeShowHiddenChanged()) {
 		const bool show = browser.GetShowHidden();
@@ -418,6 +421,7 @@ void FileDialogs::tick() {
 			m_folder.SetShowHidden(show);
 		}
 		m_hiddenChanged = true;
+		persistFileBrowserHidden();
 	}
 
 	if (browser.HasSelected()) {
@@ -530,6 +534,133 @@ bool FileDialogs::consumeShowHiddenChanged() {
 void FileDialogs::registerThumbnailDecoder(const std::string& extension,
 										   FileThumbnailDecoder decoder) {
 	m_thumbs.registerDecoder(extension, std::move(decoder));
+}
+
+void FileDialogs::bindSettings(MSettings* settings) {
+	m_settings = settings;
+	if (!m_settings) {
+		return;
+	}
+	loadPinnedFoldersFromSettings();
+	loadFileBrowserViewFromSettings();
+	loadFileBrowserHiddenFromSettings();
+}
+
+std::vector<std::string> FileDialogs::loadRecentFilesFromSettings(int maxFiles) const {
+	std::vector<std::string> loaded;
+	if (!m_settings) {
+		return loaded;
+	}
+	const json j = m_settings->getValue("recentFiles");
+	if (!j.is_array()) {
+		return loaded;
+	}
+	for (const auto& entry : j) {
+		if (!entry.is_string()) {
+			continue;
+		}
+		const std::string path = entry.get<std::string>();
+		if (path.empty()) {
+			continue;
+		}
+		loaded.push_back(path);
+		if (static_cast<int>(loaded.size()) >= maxFiles) {
+			break;
+		}
+	}
+	return loaded;
+}
+
+void FileDialogs::persistRecentFiles(const std::vector<std::string>& files) {
+	if (!m_settings) {
+		return;
+	}
+	json arr = json::array();
+	for (const auto& path : files) {
+		arr.push_back(path);
+	}
+	m_settings->setValue("recentFiles", arr);
+	m_settings->saveToDisk();
+}
+
+void FileDialogs::loadPinnedFoldersFromSettings() {
+	if (!m_settings) {
+		return;
+	}
+	const json j = m_settings->getValue("pinnedFolders");
+	if (!j.is_array()) {
+		return;
+	}
+	std::vector<std::string> paths;
+	for (const auto& entry : j) {
+		if (!entry.is_string()) {
+			continue;
+		}
+		const std::string path = entry.get<std::string>();
+		if (!path.empty()) {
+			paths.push_back(path);
+		}
+	}
+	setPinnedFolders(paths);
+}
+
+void FileDialogs::persistPinnedFolders() {
+	if (!m_settings) {
+		return;
+	}
+	json arr = json::array();
+	for (const auto& path : pinnedFolders()) {
+		arr.push_back(path);
+	}
+	m_settings->setValue("pinnedFolders", arr);
+	m_settings->saveToDisk();
+}
+
+std::string FileDialogs::viewModeName() const {
+	return viewMode() == ImGui::FileBrowser::ViewMode::Icons ? "icons" : "details";
+}
+
+void FileDialogs::setViewModeName(const std::string& mode) {
+	setViewMode(mode == "icons" ? ImGui::FileBrowser::ViewMode::Icons
+								: ImGui::FileBrowser::ViewMode::Details);
+}
+
+void FileDialogs::loadFileBrowserViewFromSettings() {
+	if (!m_settings) {
+		return;
+	}
+	const json j = m_settings->getValue("fileBrowserView");
+	if (!j.is_string()) {
+		return;
+	}
+	setViewModeName(j.get<std::string>());
+}
+
+void FileDialogs::persistFileBrowserView() {
+	if (!m_settings) {
+		return;
+	}
+	m_settings->setValue("fileBrowserView", viewModeName());
+	m_settings->saveToDisk();
+}
+
+void FileDialogs::loadFileBrowserHiddenFromSettings() {
+	if (!m_settings) {
+		return;
+	}
+	const json j = m_settings->getValue("fileBrowserShowHidden");
+	if (!j.is_boolean()) {
+		return;
+	}
+	setShowHidden(j.get<bool>());
+}
+
+void FileDialogs::persistFileBrowserHidden() {
+	if (!m_settings) {
+		return;
+	}
+	m_settings->setValue("fileBrowserShowHidden", showHidden());
+	m_settings->saveToDisk();
 }
 
 } // namespace rigkit

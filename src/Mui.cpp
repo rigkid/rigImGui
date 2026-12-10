@@ -2,6 +2,11 @@
 
 #include "rendering/U_gladGlfw.h"
 #include "imgui.h"
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <spdlog/spdlog.h>
+
 #include "core/RigKitEngine.h"
 #include "core/RigKitVersion.h"
 #include "core/pack/IPack.h"
@@ -9,52 +14,26 @@
 #include "core/util/AppPaths.h"
 #include "core/util/MSettings.h"
 #include "core/util/UndoStack.h"
+#include "core/util/View2D.h"
 #include "ecs/MEcs.h"
-#include "ecs/systems/SEvent.h"
 #include "CCamera.h"
 #include "COrbitDrive.h"
 #include "CSpatialFrame.h"
 #include "CTransform.h"
-#include "DebugPanel.h"
-#include "EntitiesWindow.h"
 #include "ExportPng.h"
+#include "FileDialogs.h"
 #include "Handle2D.h"
+#include "HostMenuBar.h"
 #include "ImGuiStyleKit.h"
 #include "ImMidiMapper.h"
-#include "LayersWindow.h"
-#include "LogWindow.h"
-#include "MidiMapWindow.h"
-#include "PreferencesPanel.h"
 #include "PresentUiPanels.h"
-#include "PropertiesWindow.h"
 #include "Rulers.h"
-#include "SceneWindow.h"
-#include "ShortcutsPanel.h"
-#include "ThemePanel.h"
 #include "TtfKern.h"
 #include "UiDpi.h"
-#include "ViewportWindow.h"
-#include "WindowManagerPanel.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_internal.h"
 #include "implot.h"
-
-#if __has_include("IconsFontAwesome5.h")
-#include "IconsFontAwesome5.h"
-#define RAIL_ICON(x) x
-#else
-#define RAIL_ICON(x) ""
-#endif
-
-#include <algorithm>
-#include <cctype>
-#include <cmath>
-#include <cstdio>
-#include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <spdlog/spdlog.h>
 
 namespace {
 
@@ -83,6 +62,8 @@ Mui::Mui() {
 	m_shell = std::make_shared<gui::GuiShell>();
 	m_windowManager = std::make_unique<MWindow>();
 	m_menuBar = std::make_unique<HostMenuBar>(this);
+	m_fileDialogs = std::make_unique<FileDialogs>();
+	m_ttfKern = std::make_unique<TtfKern>();
 }
 
 Mui::~Mui() { shutdown(); }
@@ -141,19 +122,12 @@ void Mui::setRigKitEngine(RigKitEngine* engine) {
 		m_syncedShellShortcuts = 0;
 		bindShellSurfaceBackend();
 		m_window = engine->getWindow();
-		loadRecentFilesFromSettings();
-		loadPinnedFoldersFromSettings();
-		loadFileBrowserViewFromSettings();
-		loadFileBrowserHiddenFromSettings();
-		// Remember the last used workspace name; the first render restores
-		// the session autosave, or falls back to this snapshot when no
-		// session exists yet (queueStartupWorkspace()).
-		if (auto* settings = engine->getSettingsManager()) {
-			const json ws = settings->getValue("workspace");
-			if (ws.is_string()) {
-				m_currentWorkspace = ws.get<std::string>();
-			}
-		}
+		m_fileDialogs->bindSettings(engine->getSettingsManager());
+		m_shell->commands().setRecentFiles(
+			m_fileDialogs->loadRecentFilesFromSettings(kMaxRecentFiles));
+		loadWorkspaceFromSettings();
+	} else {
+		m_fileDialogs->bindSettings(nullptr);
 	}
 }
 
@@ -193,14 +167,7 @@ void Mui::initImGui() {
 	syncViewportsFromPrefs();
 
 	// Persist layout next to the exe (not cwd) so docks survive relaunches.
-	{
-		namespace fs = std::filesystem;
-		const fs::path iniPath = AppPaths::toPath(AppPaths::getUiIniPath());
-		std::error_code ec;
-		fs::create_directories(iniPath.parent_path(), ec);
-		m_iniPath = AppPaths::fromPath(iniPath);
-		io.IniFilename = m_iniPath.c_str();
-	}
+	configureWorkspaceIniPath();
 
 	// Backends first - newer ImGui sets RendererHasTextures before atlas work.
 	ImGui_ImplGlfw_InitForOpenGL(m_window, true);
@@ -251,7 +218,7 @@ void Mui::initImGui() {
 	m_imguiReady = true;
 	loadChromeKernTable();
 	bindChromeKerning();
-	m_fileDialogs.installDropTarget(m_window);
+	m_fileDialogs->installDropTarget(m_window);
 	spdlog::info("[rigImGui] ImGui context ready (dpi scale {:.2f})", m_dpiScale);
 }
 
@@ -260,7 +227,7 @@ void Mui::shutdownImGui() {
 		return;
 	}
 	m_midiMap.reset();
-	m_fileDialogs.shutdown();
+	m_fileDialogs->shutdown();
 	ImGui_ImplOpenGL3_Shutdown();
 	ImGui_ImplGlfw_Shutdown();
 	ImPlot::DestroyContext();
@@ -327,382 +294,6 @@ void Mui::setupDockspace() {
 		}
 	}
 	maybeSeedStandardWorkspace();
-	ImGui::End();
-}
-
-bool Mui::hasActiveToolRail() const {
-	if (!m_toolRailOpen) {
-		return false;
-	}
-	const auto& ctx = m_shell->activeContext();
-	bool anyTool = false;
-	for (const auto& row : m_shell->commands().toolActions()) {
-		if (ctx.matchesDomain(row.contextDomain)) {
-			anyTool = true;
-			break;
-		}
-	}
-	bool anyAcc = false;
-	for (const auto& acc : m_toolRailAccessories) {
-		if (acc.draw && ctx.matchesDomain(acc.contextDomain)) {
-			anyAcc = true;
-			break;
-		}
-	}
-	if (!anyTool && !gizmoChrome() && !anyAcc) {
-		return false;
-	}
-	if (m_windowManager) {
-		for (const auto& name : m_windowManager->getAllWindowNames()) {
-			if (name.rfind("Toolbar", 0) == 0) {
-				return false;
-			}
-		}
-	}
-	return true;
-}
-
-void Mui::dockToolRail(ImGuiID nodeId) {
-	if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(nodeId)) {
-		node->SetLocalFlags(node->LocalFlags | ImGuiDockNodeFlags_HiddenTabBar);
-	}
-	ImGui::DockBuilderDockWindow(kToolRailWindowName, nodeId);
-}
-
-void Mui::renderToolRail() {
-	if (!hasActiveToolRail()) {
-		return;
-	}
-	const auto& ctx = m_shell->activeContext();
-	std::vector<ToolMenuAction> rows;
-	for (const auto& row : m_shell->commands().toolActions()) {
-		if (ctx.matchesDomain(row.contextDomain)) {
-			rows.push_back(row);
-		}
-	}
-	const ImGuiViewport* vp = ImGui::GetMainViewport();
-	ImGui::SetNextWindowSize(uiSize(480.f, 36.f), ImGuiCond_FirstUseEver);
-	if (vp) {
-		ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + uiPx(8.f), vp->WorkPos.y + uiPx(8.f)),
-								ImGuiCond_FirstUseEver);
-	}
-	// A lone toolbar is a strip, not a document. The dock tab comes back if
-	// another window shares the node.
-	ImGuiWindowClass toolClass;
-	toolClass.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_AutoHideTabBar;
-	ImGui::SetNextWindowClass(&toolClass);
-	// Left inset is the live style WindowPadding, so the first icon lands on
-	// the same content edge as every other panel. Only the vertical pad is
-	// strip-specific, so the rail still hugs its icons.
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-						ImVec2(ImGui::GetStyle().WindowPadding.x, uiPx(3.f)));
-	if (!ImGui::Begin(kToolRailWindowName, &m_toolRailOpen)) {
-		ImGui::PopStyleVar();
-		ImGui::End();
-		return;
-	}
-	// Icon-only glyphs match the labelled icons (the interface font). Toolbar
-	// Icon Size can only raise that glyph. The square is the glyph plus the
-	// text button's vertical padding. Extra dock space does not grow it; a
-	// thinner strip scales the whole button down. PushFont takes 1x pixels
-	// and multiplies by FontScaleDpi, so the glyph size stays unscaled here.
-	const float fontBase = (std::max)(1.f, ImGui::GetStyle().FontSizeBase);
-	const float glyphDesign = (std::max)(fontBase, std::clamp(m_uiPrefs.toolIconSize, 12.f, 40.f));
-	const float glyphMul = glyphDesign / fontBase;
-	const float naturalBtn = ImGui::GetFrameHeight() * glyphMul;
-	const float labelAcross = (std::max)(uiPx(64.f), naturalBtn + uiPx(20.f));
-	if (ImGuiWindow* toolWindow = ImGui::GetCurrentWindow()) {
-		ImGuiDockNode* node = toolWindow->DockNode;
-		ImGuiDockNode* parent = node ? node->ParentNode : nullptr;
-		if (node && parent && parent->SplitAxis == ImGuiAxis_Y && node->Windows.Size == 1 &&
-			!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-			const float hug = naturalBtn + ImGui::GetStyle().WindowPadding.y * 2.f + uiPx(4.f);
-			if (node->Size.y > hug + uiPx(4.f) && node->Size.y < labelAcross) {
-				ImGuiDockNode* other =
-					parent->ChildNodes[0] == node ? parent->ChildNodes[1] : parent->ChildNodes[0];
-				const float total = other ? node->Size.y + other->Size.y : 0.f;
-				if (other && total > hug) {
-					node->SizeRef[ImGuiAxis_Y] = hug;
-					other->SizeRef[ImGuiAxis_Y] = total - hug;
-				}
-			}
-		}
-	}
-
-	// Illustrator-style rail: the live window rect says how to flow. A tall
-	// dock (left / right edge) stacks square icon buttons; a wide dock (top /
-	// bottom edge) flows them in a row; a roomy rail adds text labels. Grouped
-	// tools collapse to their active / remembered member with a corner mark -
-	// click arms it, hold or right-click opens the flyout.
-	const ImVec2 winSize = ImGui::GetWindowSize();
-	const bool horizontal = winSize.x > winSize.y;
-	const bool labelled = horizontal ? winSize.y > labelAcross : winSize.x > uiPx(120.f);
-	const float room =
-		horizontal ? ImGui::GetContentRegionAvail().y : ImGui::GetContentRegionAvail().x;
-	const float side = (room > 1.f && room < naturalBtn) ? room : naturalBtn;
-	const float fit = (naturalBtn > 1.f) ? side / naturalBtn : 1.f;
-	const float pad = ImGui::GetStyle().FramePadding.y * glyphMul * fit;
-	const float btn = side;
-	if (horizontal) {
-		ImGuiDockNode* node = ImGui::GetCurrentWindow()->DockNode;
-		if (node && node->IsHiddenTabBar()) {
-			// The corner triangle that brings the tab bar back is drawn from
-			// the node corner at 0.70 x FontSize (imgui.cpp). The standard
-			// WindowPadding above already clears it at normal font sizes, so
-			// only push past it when a large font makes it reach the icon.
-			const float triangle = ImTrunc(ImGui::GetFontSize() * 0.70f);
-			const float lead = (node->Pos.x + triangle) - ImGui::GetCursorScreenPos().x;
-			if (lead > 0.f) {
-				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + lead);
-			}
-		}
-	}
-	if (labelled) {
-		// Icon and name share the interface font. Extra dock space does not
-		// enlarge the type.
-		ImGui::PushFont(nullptr, fontBase);
-	} else {
-		// Same glyph as the labelled icon, until the strip is thinner than
-		// that button. Padding scales with the glyph so the icon is not clipped.
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad, pad));
-		ImGui::PushFont(nullptr, (std::max)(1.f, glyphDesign * fit));
-	}
-
-	// A labelled column only a little wider than the icons still clips the
-	// longest name. Grow that dock to the text while the splitter is idle.
-	if (labelled && !horizontal && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-		float need = 0.f;
-		auto consider = [&](const std::string& text) {
-			need = (std::max)(need, uiTextButtonWidth(text.c_str()));
-		};
-		for (const auto& row : rows) {
-			std::string display = row.label;
-			if (!row.icon.empty()) {
-				display = row.icon + "  " + row.label;
-			}
-			consider(display);
-		}
-		const char* lockIcon =
-			m_uiPrefs.keepProportion ? RAIL_ICON(ICON_FA_LOCK) : RAIL_ICON(ICON_FA_UNLOCK);
-		consider(std::string(lockIcon) + "  Keep proportion");
-		ImGuiWindow* toolWindow = ImGui::GetCurrentWindow();
-		ImGuiDockNode* node = toolWindow ? toolWindow->DockNode : nullptr;
-		ImGuiDockNode* parent = node ? node->ParentNode : nullptr;
-		const float avail = ImGui::GetContentRegionAvail().x;
-		if (node && parent && parent->SplitAxis == ImGuiAxis_X && need > avail + 1.f) {
-			ImGuiDockNode* other =
-				parent->ChildNodes[0] == node ? parent->ChildNodes[1] : parent->ChildNodes[0];
-			const float want = node->Size.x + (need - avail);
-			const float total = other ? node->Size.x + other->Size.x : 0.f;
-			if (other && total > want + uiPx(120.f) && want < uiPx(280.f)) {
-				node->SizeRef[ImGuiAxis_X] = want;
-				other->SizeRef[ImGuiAxis_X] = total - want;
-			}
-		}
-	}
-
-	bool firstInFlow = true;
-	auto placeNext = [&](float itemW) {
-		if (firstInFlow) {
-			firstInFlow = false;
-			return;
-		}
-		if (!horizontal) {
-			return; // Buttons stack on their own lines.
-		}
-		const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-		if (ImGui::GetCursorScreenPos().x + itemW > right) {
-			return; // Wrap to the next row.
-		}
-		ImGui::SameLine();
-	};
-	auto separate = [&]() {
-		if (horizontal) {
-			if (!firstInFlow) {
-				ImGui::SameLine(0.f, uiPx(10.f));
-				firstInFlow = false;
-			}
-		} else if (!firstInFlow) {
-			ImGui::Separator();
-		}
-	};
-
-	auto toolButton = [&](const ToolMenuAction& row, bool active, bool grouped) {
-		std::string display = row.label;
-		if (!row.icon.empty()) {
-			display = labelled ? (row.icon + "  " + row.label) : row.icon;
-		}
-		ImVec2 size = ImVec2(btn, btn);
-		if (labelled) {
-			size = horizontal ? ImVec2(0.f, 0.f) : ImVec2(-1.f, 0.f);
-		}
-		placeNext(size.x > 0.f ? size.x : uiTextButtonWidth(display.c_str()));
-		if (active) {
-			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-		}
-		if (labelled && !horizontal) {
-			ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
-		}
-		const bool hit = ImGui::Button(display.c_str(), size);
-		if (labelled && !horizontal) {
-			ImGui::PopStyleVar();
-		}
-		if (active) {
-			ImGui::PopStyleColor();
-		}
-		if (grouped) {
-			const ImVec2 rmax = ImGui::GetItemRectMax();
-			const float s = uiPx(5.f);
-			ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(rmax.x - s, rmax.y),
-														  ImVec2(rmax.x, rmax.y - s), rmax,
-														  ImGui::GetColorU32(ImGuiCol_Text, 0.75f));
-		}
-		if (ImGui::IsItemHovered()) {
-			std::string tip = row.label;
-			if (!row.shortcut.empty()) {
-				tip += " (" + row.shortcut + ")";
-			}
-			if (grouped) {
-				tip += "\nHold or right-click for more tools";
-			}
-			ImGui::SetTooltip("%s", tip.c_str());
-		}
-		return hit;
-	};
-
-	if (!rows.empty()) {
-		std::string prevGroup;
-		bool havePrev = false;
-		for (size_t i = 0; i < rows.size();) {
-			// One flyout cluster = consecutive rows sharing a group name.
-			size_t j = i + 1;
-			if (!rows[i].group.empty()) {
-				while (j < rows.size() && rows[j].group == rows[i].group) {
-					++j;
-				}
-			}
-			const bool grouped = (j - i) > 1;
-			const std::string& group = rows[i].group;
-			if (havePrev && group != prevGroup) {
-				separate();
-			}
-			havePrev = true;
-			prevGroup = group;
-
-			// Representative: active member, else the remembered flyout
-			// choice, else the first member.
-			const ToolMenuAction* rep = &rows[i];
-			for (size_t k = i; k < j; ++k) {
-				if (rows[k].isActive && rows[k].isActive()) {
-					rep = &rows[k];
-					break;
-				}
-			}
-			if (grouped && !(rep->isActive && rep->isActive())) {
-				const auto choice = m_toolGroupChoice.find(group);
-				if (choice != m_toolGroupChoice.end()) {
-					for (size_t k = i; k < j; ++k) {
-						if (rows[k].id == choice->second) {
-							rep = &rows[k];
-							break;
-						}
-					}
-				}
-			}
-			bool anyActive = false;
-			for (size_t k = i; k < j; ++k) {
-				anyActive = anyActive || (rows[k].isActive && rows[k].isActive());
-			}
-
-			ImGui::PushID(grouped ? group.c_str() : rows[i].id.c_str());
-			const bool hit = toolButton(*rep, anyActive, grouped);
-			if (grouped) {
-				if (ImGui::IsItemHovered() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-					if (m_toolHoldId != group) {
-						m_toolHoldId = group;
-						m_toolHoldSince = ImGui::GetTime();
-						m_toolHoldFired = false;
-					} else if (!m_toolHoldFired && ImGui::GetTime() - m_toolHoldSince > 0.45) {
-						ImGui::OpenPopup("##toolFlyout");
-						m_toolHoldFired = true;
-					}
-				}
-				if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-					ImGui::OpenPopup("##toolFlyout");
-				}
-				if (ImGui::BeginPopup("##toolFlyout")) {
-					for (size_t k = i; k < j; ++k) {
-						const auto& member = rows[k];
-						std::string text = member.label;
-						if (!member.icon.empty()) {
-							text = member.icon + "  " + member.label;
-						}
-						const bool active = member.isActive && member.isActive();
-						const char* chord =
-							member.shortcut.empty() ? nullptr : member.shortcut.c_str();
-						if (ImGui::MenuItem(text.c_str(), chord, active)) {
-							m_toolGroupChoice[group] = member.id;
-							if (member.action) {
-								member.action();
-							}
-						}
-					}
-					ImGui::EndPopup();
-				}
-			}
-			if (hit && !m_toolHoldFired && rep->action) {
-				if (grouped) {
-					m_toolGroupChoice[group] = rep->id;
-				}
-				rep->action();
-			}
-			ImGui::PopID();
-			i = j;
-		}
-	} else {
-		const auto op = m_gizmoOp;
-		auto gizmoBtn = [&](const char* label, const char* icon, GizmoOp want, const char* chord) {
-			ToolMenuAction row;
-			row.label = label;
-			row.icon = icon;
-			row.shortcut = chord;
-			if (toolButton(row, op == want, false)) {
-				m_gizmoOp = want;
-			}
-		};
-		gizmoBtn("Select", RAIL_ICON(ICON_FA_MOUSE_POINTER), GizmoOp::Select, "V");
-		gizmoBtn("Move", RAIL_ICON(ICON_FA_ARROWS_ALT), GizmoOp::Translate, "W");
-		gizmoBtn("Rotate", RAIL_ICON(ICON_FA_SYNC), GizmoOp::Rotate, "E");
-		gizmoBtn("Scale", RAIL_ICON(ICON_FA_EXPAND_ARROWS_ALT), GizmoOp::Scale, "R");
-	}
-	{
-		ToolMenuAction row;
-		row.label = "Keep proportion";
-		row.icon = m_uiPrefs.keepProportion ? RAIL_ICON(ICON_FA_LOCK) : RAIL_ICON(ICON_FA_UNLOCK);
-		if (toolButton(row, m_uiPrefs.keepProportion, false)) {
-			m_uiPrefs.keepProportion = !m_uiPrefs.keepProportion;
-		}
-	}
-	for (const auto& accessory : m_toolRailAccessories) {
-		if (!accessory.draw || !ctx.matchesDomain(accessory.contextDomain)) {
-			continue;
-		}
-		placeNext(btn);
-		ImGui::PushID(accessory.id.c_str());
-		accessory.draw(horizontal);
-		ImGui::PopID();
-	}
-	// Clear the flyout hold only after buttons consumed it this frame, so a
-	// hold-open release does not also arm the representative tool.
-	if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-		m_toolHoldId.clear();
-		m_toolHoldFired = false;
-	}
-	ImGui::PopFont();
-	if (!labelled) {
-		ImGui::PopStyleVar();
-	}
-	ImGui::PopStyleVar();
 	ImGui::End();
 }
 
@@ -942,30 +533,7 @@ void Mui::render() {
 		reloadFonts();
 	}
 
-	if (!m_startupWorkspaceQueued) {
-		m_startupWorkspaceQueued = true;
-		queueStartupWorkspace();
-	}
-
-	// Workspace ini swap must also stay outside the frame. A file with
-	// [Docking] is a full snapshot - drop one-shot builders so they do not
-	// rebuild over it. Visibility-only presets re-seed via the named builder (Vector / Pixel /
-	// ...).
-	if (!m_pendingWorkspaceLoad.empty()) {
-		const std::string path = m_pendingWorkspaceLoad;
-		m_pendingWorkspaceLoad.clear();
-		const bool hasDocking = loadWorkspaceIniWithAliases(path);
-		if (hasDocking) {
-			setDockLayoutBuilder(nullptr);
-		} else {
-			installWorkspaceDockSeed();
-		}
-		// Keep the live session file aligned with the loaded snapshot.
-		if (!m_iniPath.empty()) {
-			ImGui::SaveIniSettingsToDisk(m_iniPath.c_str());
-		}
-		spdlog::info("[rigImGui] loaded workspace ini '{}'", path);
-	}
+	flushPendingWorkspaceLoad();
 
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplGlfw_NewFrame();
@@ -1026,16 +594,7 @@ void Mui::render() {
 	renderNotifications();
 	renderModals();
 	renderAbout();
-	m_fileDialogs.tick();
-	if (m_fileDialogs.consumePinnedFoldersChanged()) {
-		persistPinnedFolders();
-	}
-	if (m_fileDialogs.consumeViewModeChanged()) {
-		persistFileBrowserView();
-	}
-	if (m_fileDialogs.consumeShowHiddenChanged()) {
-		persistFileBrowserHidden();
-	}
+	m_fileDialogs->tick();
 
 	ImGui::Render();
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -1048,7 +607,7 @@ void Mui::render() {
 	}
 	// Viewport OS windows are created above. The drop callback has to be on
 	// those windows too, before the next poll.
-	m_fileDialogs.installDropTarget(m_window);
+	m_fileDialogs->installDropTarget(m_window);
 	flushExportPng();
 }
 
@@ -1265,11 +824,11 @@ bool Mui::reloadFonts() {
 void Mui::loadChromeKernTable() {
 	const std::string ttf =
 		ImGuiStyleKit::resolveBodyFontPath(AppPaths::getFontsDir(), m_uiPrefs.fontFile);
-	if (!ttf.empty() && m_ttfKern.loadFromFile(ttf)) {
-		spdlog::info("[rigImGui] Chrome kern table: {} pairs from {}", m_ttfKern.pairCount(), ttf);
+	if (!ttf.empty() && m_ttfKern->loadFromFile(ttf)) {
+		spdlog::info("[rigImGui] Chrome kern table: {} pairs from {}", m_ttfKern->pairCount(), ttf);
 		return;
 	}
-	m_ttfKern.clear();
+	m_ttfKern->clear();
 }
 
 void Mui::setChromeKerning(bool enabled) {
@@ -1286,6 +845,8 @@ void Mui::setChromeKernFn(ChromeKernFn fn, void* user) {
 		bindChromeKerning();
 	}
 }
+
+int Mui::chromeKernPairCount() const { return m_ttfKern ? m_ttfKern->pairCount() : 0; }
 
 namespace {
 
@@ -1325,9 +886,9 @@ void Mui::bindChromeKerning() {
 		font->KerningUserData = this;
 		return;
 	}
-	if (m_ttfKern.pairCount() > 0) {
+	if (m_ttfKern->pairCount() > 0) {
 		font->KerningFn = chromeKernFromTtf;
-		font->KerningUserData = &m_ttfKern;
+		font->KerningUserData = m_ttfKern.get();
 		return;
 	}
 	font->KerningFn = nullptr;
@@ -1343,192 +904,6 @@ void Mui::registerFontAtlasHook(std::function<void(ImFontAtlas& atlas)> hook) {
 		reloadFonts();
 	}
 }
-
-const char* Mui::hostPanelTitle(HostPanel panel) {
-	switch (panel) {
-	case HostPanel::Log:
-		return "Log";
-	case HostPanel::Windows:
-		return "Windows";
-	case HostPanel::Debug:
-		return "Debug";
-	case HostPanel::Properties:
-		return "Properties";
-	case HostPanel::Entities:
-		return "Entities";
-	case HostPanel::Scene:
-		return "Scene";
-	case HostPanel::Layers:
-		return "Layers";
-	case HostPanel::Viewport:
-		return "Viewport";
-	case HostPanel::Shortcuts:
-		return "Shortcuts";
-	case HostPanel::Theme:
-		return "Theme";
-	case HostPanel::Preferences:
-		return "Preferences";
-	case HostPanel::MidiMap:
-		return "MIDI Map";
-	}
-	return "Host";
-}
-
-std::shared_ptr<ImGuiPanel> Mui::ensureHostPanel(HostPanel panel) {
-	if (!m_windowManager) {
-		return nullptr;
-	}
-	const char* title = hostPanelTitle(panel);
-	if (auto existing = m_windowManager->getWindow<ImGuiPanel>(title)) {
-		return existing;
-	}
-
-	std::shared_ptr<ImGuiPanel> window;
-	switch (panel) {
-	case HostPanel::Log: {
-		auto log = m_windowManager->createWindow<LogWindow>(title, ImGuiWindowFlags_MenuBar);
-		if (log) {
-			log->setupSpdlogSink();
-		}
-		window = log;
-		break;
-	}
-	case HostPanel::Windows:
-		window = m_windowManager->createWindow<WindowManagerPanel>(title, m_windowManager.get());
-		break;
-	case HostPanel::Debug:
-		window = m_windowManager->createWindow<DebugPanel>(title);
-		break;
-	case HostPanel::Properties:
-		window = m_windowManager->createWindow<PropertiesWindow>(title);
-		break;
-	case HostPanel::Entities:
-		window = m_windowManager->createWindow<EntitiesWindow>(title);
-		break;
-	case HostPanel::Scene:
-		window = m_windowManager->createWindow<SceneWindow>(title);
-		break;
-	case HostPanel::Layers:
-		window = m_windowManager->createWindow<LayersWindow>(title);
-		break;
-	case HostPanel::Viewport:
-		window = m_windowManager->createWindow<ViewportWindow>(title);
-		break;
-	case HostPanel::Shortcuts: {
-		auto shortcuts = m_windowManager->createWindow<ShortcutsPanel>(title);
-		if (shortcuts) {
-			shortcuts->setShortcutManager(&m_shortcuts);
-		}
-		window = shortcuts;
-		break;
-	}
-	case HostPanel::Theme:
-		window = m_windowManager->createWindow<ThemePanel>(title);
-		break;
-	case HostPanel::Preferences:
-		window = m_windowManager->createWindow<PreferencesPanel>(title);
-		break;
-	case HostPanel::MidiMap:
-		window = m_windowManager->createWindow<MidiMapWindow>(title, this);
-		break;
-	}
-
-	if (window) {
-		window->setCategory("Host");
-	}
-	return window;
-}
-
-void Mui::addHostPanel(HostPanel panel) {
-	if (auto window = ensureHostPanel(panel)) {
-		window->setVisible(true);
-	}
-}
-
-void Mui::addHostPanels(std::initializer_list<HostPanel> panels) {
-	for (HostPanel panel : panels) {
-		addHostPanel(panel);
-	}
-}
-
-void Mui::addAllHostPanels() {
-	if (!m_windowManager) {
-		return;
-	}
-
-	// Sketch defaults: visible Log / Windows / Properties / Entities / Scene /
-	// Layers; others created but hidden (opt-in via View to Windows).
-	const struct {
-		HostPanel panel;
-		bool visible;
-	} defaults[] = {
-		{HostPanel::Log, true},			 {HostPanel::Windows, true},
-		{HostPanel::Debug, false},		 {HostPanel::Properties, true},
-		{HostPanel::Entities, true},	 {HostPanel::Scene, true},
-		{HostPanel::Layers, true},		 {HostPanel::Viewport, false},
-		{HostPanel::Shortcuts, false},	 {HostPanel::Theme, false},
-		{HostPanel::Preferences, false}, {HostPanel::MidiMap, false},
-	};
-	for (const auto& row : defaults) {
-		if (auto window = ensureHostPanel(row.panel)) {
-			window->setVisible(row.visible);
-		}
-	}
-
-	if (!m_dockLayoutBuilder && !workspaceFileExists(kStandardWorkspace)) {
-		setFirstRunHostDockLayout();
-	}
-	spdlog::info("[rigImGui] Host panels ready (Log, Windows, Debug, Properties, "
-				 "Entities, Scene, Layers, Viewport, Shortcuts, Theme, Preferences, MIDI Map)");
-}
-
-void Mui::setFirstRunHostDockLayout(std::vector<std::string> extraRightWindows) {
-	m_dockLayoutBuilder = [this, extras = std::move(extraRightWindows)](ImGuiID dockspaceId) {
-		ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceId);
-		if (!node) {
-			return; // DockSpace not created yet
-		}
-		if (node->IsSplitNode()) {
-			// Restored from ini - leave user layout alone; still seed Standard.
-			setDockLayoutBuilder(nullptr);
-			return;
-		}
-
-		const ImGuiViewport* vp = ImGui::GetMainViewport();
-		ImGui::DockBuilderRemoveNode(dockspaceId);
-		ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
-		ImGui::DockBuilderSetNodeSize(dockspaceId, vp->WorkSize);
-
-		ImGuiID body = dockspaceId;
-		if (hasActiveToolRail()) {
-			ImGuiID top = 0;
-			ImGui::DockBuilderSplitNode(dockspaceId, ImGuiDir_Up, 0.08f, &top, &body);
-			dockToolRail(top);
-		}
-
-		ImGuiID left = 0, center = 0, right = 0, bottom = 0;
-		ImGui::DockBuilderSplitNode(body, ImGuiDir_Left, 0.22f, &left, &center);
-		// Right strip holds Properties and any extra windows the app passed in.
-		ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.36f, &right, &center);
-		ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, &bottom, &center);
-
-		ImGui::DockBuilderDockWindow(hostPanelTitle(HostPanel::Scene), left);
-		ImGui::DockBuilderDockWindow(hostPanelTitle(HostPanel::Entities), left);
-		ImGui::DockBuilderDockWindow(hostPanelTitle(HostPanel::Layers), left);
-		ImGui::DockBuilderDockWindow(hostPanelTitle(HostPanel::Windows), left);
-		ImGui::DockBuilderDockWindow(hostPanelTitle(HostPanel::Properties), right);
-		for (const auto& title : extras) {
-			ImGui::DockBuilderDockWindow(title.c_str(), right);
-		}
-		ImGui::DockBuilderDockWindow(hostPanelTitle(HostPanel::Log), bottom);
-		// Leave `center` empty - GL clear / install present (or Viewport if
-		// shown).
-		ImGui::DockBuilderFinish(dockspaceId);
-		setDockLayoutBuilder(nullptr);
-	};
-}
-
-void Mui::showPreferences() { addHostPanel(HostPanel::Preferences); }
 
 std::shared_ptr<SlotPanel> Mui::ensureSlotPanel(const std::string& windowName,
 												const std::string& category) {
@@ -1585,10 +960,6 @@ void Mui::showModal(const std::string& title, const std::string& message, Notifi
 
 void Mui::showAbout() { m_aboutOpen = true; }
 
-namespace {
-constexpr const char* kEditModeStatus = "Edit Mode";
-}
-
 bool Mui::editModeEnabled() const { return m_engine && m_engine->editModeEnabled(); }
 
 void Mui::setEditMode(bool on) {
@@ -1600,31 +971,47 @@ void Mui::setEditMode(bool on) {
 
 void Mui::openFileDialog(const std::string& title, std::vector<std::string> filters,
 						 FileDialogCallback onSelected) {
-	m_fileDialogs.open(title, std::move(filters), std::move(onSelected));
+	m_fileDialogs->open(title, std::move(filters), std::move(onSelected));
 }
 
 void Mui::openFilesDialog(const std::string& title, std::vector<std::string> filters,
 						  std::function<void(const std::vector<std::string>&)> onSelected) {
-	m_fileDialogs.openMany(title, std::move(filters), std::move(onSelected));
+	m_fileDialogs->openMany(title, std::move(filters), std::move(onSelected));
 }
 
 void Mui::saveFileDialog(const std::string& title, std::vector<std::string> filters,
 						 FileDialogCallback onSelected, const std::string& defaultName) {
-	m_fileDialogs.save(title, std::move(filters), std::move(onSelected), defaultName);
+	m_fileDialogs->save(title, std::move(filters), std::move(onSelected), defaultName);
 }
 
 void Mui::openFolderDialog(const std::string& title, FileDialogCallback onSelected,
 						   const std::string& startDir) {
-	m_fileDialogs.openFolder(title, std::move(onSelected), startDir);
+	m_fileDialogs->openFolder(title, std::move(onSelected), startDir);
 }
 
 void Mui::setUnclaimedFileDropHandler(
 	std::function<void(const std::vector<std::string>&)> handler) {
-	m_fileDialogs.setUnclaimedFileDropHandler(std::move(handler));
+	m_fileDialogs->setUnclaimedFileDropHandler(std::move(handler));
+}
+
+std::vector<std::string> Mui::fileDialogPinnedFolders() const {
+	return m_fileDialogs->pinnedFolders();
+}
+
+void Mui::setFileDialogPinnedFolders(const std::vector<std::string>& paths) {
+	m_fileDialogs->setPinnedFolders(paths);
+	m_fileDialogs->persistPinnedFolders();
+}
+
+std::string Mui::fileDialogView() const { return m_fileDialogs->viewModeName(); }
+
+void Mui::setFileDialogView(const std::string& mode) {
+	m_fileDialogs->setViewModeName(mode);
+	m_fileDialogs->persistFileBrowserView();
 }
 
 void Mui::registerFileThumbnailDecoder(const std::string& extension, FileThumbnailDecoder decoder) {
-	m_fileDialogs.registerThumbnailDecoder(extension, std::move(decoder));
+	m_fileDialogs->registerThumbnailDecoder(extension, std::move(decoder));
 }
 
 void Mui::registerFileAction(const std::string& label, std::function<void()> action,
@@ -1773,181 +1160,12 @@ void Mui::registerShortcut(const std::string& id, const std::string& label,
 	m_syncedShellShortcuts = m_shell->commands().shortcuts().size();
 }
 
-void Mui::loadRecentFilesFromSettings() {
-	std::vector<std::string> loaded;
-	if (!m_engine) {
-		m_shell->commands().setRecentFiles(loaded);
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		m_shell->commands().setRecentFiles(loaded);
-		return;
-	}
-	const json j = settings->getValue("recentFiles");
-	if (!j.is_array()) {
-		m_shell->commands().setRecentFiles(loaded);
-		return;
-	}
-	for (const auto& entry : j) {
-		if (!entry.is_string()) {
-			continue;
-		}
-		const std::string path = entry.get<std::string>();
-		if (path.empty()) {
-			continue;
-		}
-		loaded.push_back(path);
-		if (static_cast<int>(loaded.size()) >= kMaxRecentFiles) {
-			break;
-		}
-	}
-	m_shell->commands().setRecentFiles(std::move(loaded));
-}
-
-void Mui::persistRecentFiles() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	json arr = json::array();
-	for (const auto& path : m_shell->commands().recentFiles()) {
-		arr.push_back(path);
-	}
-	settings->setValue("recentFiles", arr);
-	settings->saveToDisk();
-}
-
-void Mui::loadPinnedFoldersFromSettings() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	const json j = settings->getValue("pinnedFolders");
-	if (!j.is_array()) {
-		return;
-	}
-	std::vector<std::string> paths;
-	for (const auto& entry : j) {
-		if (!entry.is_string()) {
-			continue;
-		}
-		const std::string path = entry.get<std::string>();
-		if (!path.empty()) {
-			paths.push_back(path);
-		}
-	}
-	m_fileDialogs.setPinnedFolders(paths);
-}
-
-void Mui::persistPinnedFolders() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	json arr = json::array();
-	for (const auto& path : m_fileDialogs.pinnedFolders()) {
-		arr.push_back(path);
-	}
-	settings->setValue("pinnedFolders", arr);
-	settings->saveToDisk();
-}
-
-std::vector<std::string> Mui::fileDialogPinnedFolders() const {
-	return m_fileDialogs.pinnedFolders();
-}
-
-void Mui::setFileDialogPinnedFolders(const std::vector<std::string>& paths) {
-	m_fileDialogs.setPinnedFolders(paths);
-	persistPinnedFolders();
-}
-
-std::string Mui::fileDialogView() const {
-	return m_fileDialogs.viewMode() == ImGui::FileBrowser::ViewMode::Icons ? "icons" : "details";
-}
-
-void Mui::setFileDialogView(const std::string& mode) {
-	m_fileDialogs.setViewMode(mode == "icons" ? ImGui::FileBrowser::ViewMode::Icons
-											  : ImGui::FileBrowser::ViewMode::Details);
-	persistFileBrowserView();
-}
-
-void Mui::loadFileBrowserViewFromSettings() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	const json j = settings->getValue("fileBrowserView");
-	if (!j.is_string()) {
-		return;
-	}
-	const std::string mode = j.get<std::string>();
-	if (mode == "icons") {
-		m_fileDialogs.setViewMode(ImGui::FileBrowser::ViewMode::Icons);
-	} else {
-		m_fileDialogs.setViewMode(ImGui::FileBrowser::ViewMode::Details);
-	}
-}
-
-void Mui::persistFileBrowserView() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	const char* mode =
-		m_fileDialogs.viewMode() == ImGui::FileBrowser::ViewMode::Icons ? "icons" : "details";
-	settings->setValue("fileBrowserView", mode);
-	settings->saveToDisk();
-}
-
-void Mui::loadFileBrowserHiddenFromSettings() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	const json j = settings->getValue("fileBrowserShowHidden");
-	if (!j.is_boolean()) {
-		return;
-	}
-	m_fileDialogs.setShowHidden(j.get<bool>());
-}
-
-void Mui::persistFileBrowserHidden() {
-	if (!m_engine) {
-		return;
-	}
-	auto* settings = m_engine->getSettingsManager();
-	if (!settings) {
-		return;
-	}
-	settings->setValue("fileBrowserShowHidden", m_fileDialogs.showHidden());
-	settings->saveToDisk();
-}
-
 void Mui::noteRecentFile(const std::string& path) {
 	if (path.empty()) {
 		return;
 	}
 	m_shell->commands().noteRecentFile(path);
-	persistRecentFiles();
+	m_fileDialogs->persistRecentFiles(m_shell->commands().recentFiles());
 }
 
 void Mui::clearRecentFiles() {
@@ -1955,7 +1173,7 @@ void Mui::clearRecentFiles() {
 		return;
 	}
 	m_shell->commands().clearRecentFiles();
-	persistRecentFiles();
+	m_fileDialogs->persistRecentFiles(m_shell->commands().recentFiles());
 }
 
 void Mui::setRecentFileOpenHandler(std::function<void(const std::string& path)> handler) {
@@ -1964,25 +1182,6 @@ void Mui::setRecentFileOpenHandler(std::function<void(const std::string& path)> 
 
 void Mui::registerExportAction(const std::string& label, std::function<void()> action) {
 	m_shell->commands().registerExportAction(label, std::move(action));
-}
-
-void Mui::addToolRailAccessory(const std::string& id, std::function<void(bool horizontal)> draw,
-							   const std::string& contextDomain) {
-	for (auto& row : m_toolRailAccessories) {
-		if (row.id == id) {
-			row.draw = std::move(draw);
-			row.contextDomain = contextDomain;
-			return;
-		}
-	}
-	m_toolRailAccessories.push_back(ToolRailAccessory{id, std::move(draw), contextDomain});
-}
-
-void Mui::removeToolRailAccessory(const std::string& id) {
-	m_toolRailAccessories.erase(
-		std::remove_if(m_toolRailAccessories.begin(), m_toolRailAccessories.end(),
-					   [&](const ToolRailAccessory& row) { return row.id == id; }),
-		m_toolRailAccessories.end());
 }
 
 void Mui::registerToolAction(const std::string& id, const std::string& label,
@@ -2227,7 +1426,7 @@ void Mui::installDefaultShortcuts() {
 	// Opt-in is a setup()-time call, so it is already settled by the first
 	// frame.
 	if (editModeEnabled()) {
-		m_shortcuts.bind({"view.edit_mode", kEditModeStatus, ImGuiKey_E, true, false, false,
+		m_shortcuts.bind({"view.edit_mode", "Edit Mode", ImGuiKey_E, true, false, false,
 						  [this] { setEditMode(!editMode()); }});
 	}
 	if (gizmoChrome()) {
@@ -2255,556 +1454,6 @@ void Mui::installDefaultShortcuts() {
 			m_shortcuts.importOverrides(settings->getValue("shortcuts"));
 		}
 	}
-}
-
-void Mui::ensureDefaultStatusSlots() {
-	if (m_defaultStatusReady) {
-		return;
-	}
-	m_defaultStatusReady = true;
-	syncFpsChromeFromPrefs();
-}
-
-std::string Mui::fpsStatusText() const {
-	const int fps = m_engine ? m_engine->getCurrentFrameRate() : 0;
-	if (fps <= 0) {
-		return "FPS --";
-	}
-	char buf[32];
-	std::snprintf(buf, sizeof(buf), "FPS %d", fps);
-	return buf;
-}
-
-void Mui::syncFpsChromeFromPrefs() {
-	// Status-bar FPS is drawn left-aligned in renderStatusBar (menu indent).
-	m_statusBar.removeSlot("fps");
-}
-
-namespace {
-
-// ImGui marches an indeterminate bar only when the negative fraction itself changes.
-float progressBarFraction(float stored) { return stored < 0.f ? -ImGui::GetTime() : stored; }
-
-bool isLightImGuiTheme() {
-	const ImVec4 bg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
-	return (0.299f * bg.x + 0.587f * bg.y + 0.114f * bg.z) > 0.5f;
-}
-
-/**
- * @brief Collapse newlines and tabs so status-bar text is always strictly one line.
- */
-std::string flattenStatusLine(const std::string& raw, bool& wasMultiline) {
-	wasMultiline = false;
-	std::string out;
-	out.reserve(raw.size());
-	bool pendingBreak = false;
-	bool sawContent = false;
-	for (char c : raw) {
-		if (c == '\r' || c == '\n') {
-			if (sawContent) {
-				pendingBreak = true;
-			}
-			continue;
-		}
-		if (c == '\t') {
-			c = ' ';
-		}
-		if (pendingBreak) {
-			if (c == ' ') {
-				continue;
-			}
-			while (!out.empty() && out.back() == ' ') {
-				out.pop_back();
-			}
-			out += " - ";
-			pendingBreak = false;
-			wasMultiline = true;
-		}
-		if (!sawContent && c == ' ') {
-			continue;
-		}
-		sawContent = true;
-		out.push_back(c);
-	}
-	while (!out.empty() && out.back() == ' ') {
-		out.pop_back();
-	}
-	return out;
-}
-
-/**
- * @brief Fit single-line text into @p maxW pixels, truncating with "..." if needed.
- */
-std::string fitStatusText(const std::string& line, float maxW, bool& clipped) {
-	clipped = false;
-	if (line.empty()) {
-		return {};
-	}
-	if (maxW <= 0.f) {
-		clipped = true;
-		return {};
-	}
-	if (ImGui::CalcTextSize(line.c_str()).x <= maxW) {
-		return line;
-	}
-	clipped = true;
-	constexpr const char* kEllipsis = "...";
-	const float ellW = ImGui::CalcTextSize(kEllipsis).x;
-	if (maxW <= ellW) {
-		return {};
-	}
-	const float budget = maxW - ellW;
-	size_t lo = 0;
-	size_t hi = line.size();
-	while (lo < hi) {
-		size_t mid = lo + (hi - lo + 1) / 2;
-		while (mid > lo && (static_cast<unsigned char>(line[mid]) & 0xC0u) == 0x80u) {
-			--mid;
-		}
-		if (mid == lo) {
-			break;
-		}
-		if (ImGui::CalcTextSize(line.c_str(), line.c_str() + mid).x <= budget) {
-			lo = mid;
-		} else {
-			hi = mid - 1;
-		}
-	}
-	while (lo > 0 && (static_cast<unsigned char>(line[lo]) & 0xC0u) == 0x80u) {
-		--lo;
-	}
-	while (lo > 0 && line[lo - 1] == ' ') {
-		--lo;
-	}
-	if (lo == 0) {
-		return {};
-	}
-	return line.substr(0, lo) + kEllipsis;
-}
-
-ImVec4 statusTextColor(StatusTone tone, bool light) {
-	switch (tone) {
-	case StatusTone::Muted:
-		return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-	case StatusTone::Success:
-		return light ? ImVec4(0.12f, 0.48f, 0.20f, 1.f) : ImVec4(0.38f, 0.85f, 0.46f, 1.f);
-	case StatusTone::Warning:
-		return light ? ImVec4(0.76f, 0.42f, 0.04f, 1.f) : ImVec4(0.95f, 0.65f, 0.20f, 1.f);
-	case StatusTone::Error:
-		return light ? ImVec4(0.74f, 0.16f, 0.14f, 1.f) : ImVec4(0.95f, 0.36f, 0.32f, 1.f);
-	case StatusTone::Normal:
-	default:
-		return ImGui::GetStyleColorVec4(ImGuiCol_Text);
-	}
-}
-
-bool statusButtonPalette(StatusTone tone, ImVec4& normal, ImVec4& hovered, ImVec4& active) {
-	switch (tone) {
-	case StatusTone::Success:
-		normal = ImVec4(0.22f, 0.55f, 0.28f, 1.f);
-		hovered = ImVec4(0.28f, 0.66f, 0.34f, 1.f);
-		active = ImVec4(0.16f, 0.42f, 0.20f, 1.f);
-		return true;
-	case StatusTone::Warning:
-		normal = ImVec4(0.76f, 0.46f, 0.10f, 1.f);
-		hovered = ImVec4(0.86f, 0.54f, 0.16f, 1.f);
-		active = ImVec4(0.62f, 0.36f, 0.07f, 1.f);
-		return true;
-	case StatusTone::Error:
-		normal = ImVec4(0.72f, 0.22f, 0.18f, 1.f);
-		hovered = ImVec4(0.85f, 0.30f, 0.24f, 1.f);
-		active = ImVec4(0.58f, 0.16f, 0.12f, 1.f);
-		return true;
-	case StatusTone::Normal:
-	case StatusTone::Muted:
-	default:
-		return false;
-	}
-}
-
-void drawStatusTooltip(const std::string& text) {
-	if (text.empty()) {
-		return;
-	}
-	ImGui::BeginTooltip();
-	const float wrapW = std::min(uiPx(480.f), ImGui::GetMainViewport()->WorkSize.x * 0.6f);
-	ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + wrapW);
-	ImGui::TextUnformatted(text.c_str());
-	ImGui::PopTextWrapPos();
-	ImGui::EndTooltip();
-}
-
-} // namespace
-
-void Mui::drawProgressInStatusBar(float& cursorX, float maxX, float textY, float ctrlY,
-								  float ctrlH) {
-	if (!m_progress.useStatusBar()) {
-		return;
-	}
-	const Progress::Snapshot snap = m_progress.snapshot();
-	if (!snap.visible) {
-		return;
-	}
-
-	const float gap = uiPx(10.f);
-	if (cursorX + uiPx(80.f) >= maxX) {
-		return;
-	}
-
-	bool ignored = false;
-	const std::string title = flattenStatusLine(snap.title, ignored);
-	const std::string label = flattenStatusLine(snap.label, ignored);
-
-	if (!title.empty()) {
-		const float titleMax = std::max(0.f, maxX - cursorX - uiPx(90.f));
-		bool clipped = false;
-		const std::string shown = fitStatusText(title, titleMax, clipped);
-		if (!shown.empty()) {
-			ImGui::SetCursorPos(ImVec2(cursorX, textY));
-			ImGui::TextUnformatted(shown.c_str());
-			cursorX += ImGui::CalcTextSize(shown.c_str()).x + gap;
-		}
-	}
-
-	const bool showCancel = snap.cancelable && snap.active;
-	const float cancelPadX = uiPx(8.f);
-	const float cancelW =
-		showCancel ? (ImGui::CalcTextSize("Cancel").x + cancelPadX * 2.f + gap) : 0.f;
-	const float availAfterTitle = std::max(0.f, maxX - cursorX - cancelW);
-	if (availAfterTitle < uiPx(48.f)) {
-		return;
-	}
-
-	const float barW = std::min(availAfterTitle, std::max(uiPx(120.f), availAfterTitle * 0.45f));
-	ImGui::SetCursorPos(ImVec2(cursorX, ctrlY));
-	ImGui::ProgressBar(progressBarFraction(snap.progress), ImVec2(barW, ctrlH), "");
-	cursorX += barW + gap;
-
-	if (!label.empty() && cursorX < maxX - cancelW) {
-		bool clipped = false;
-		const std::string shown = fitStatusText(label, maxX - cancelW - cursorX, clipped);
-		if (!shown.empty()) {
-			ImGui::SetCursorPos(ImVec2(cursorX, textY));
-			ImGui::TextUnformatted(shown.c_str());
-			if ((clipped || ignored) && ImGui::IsItemHovered()) {
-				drawStatusTooltip(snap.label);
-			}
-			cursorX += ImGui::CalcTextSize(shown.c_str()).x + gap;
-		}
-	}
-
-	if (showCancel && cursorX < maxX) {
-		const float w =
-			std::min(ImGui::CalcTextSize("Cancel").x + cancelPadX * 2.f, maxX - cursorX);
-		ImGui::SetCursorPos(ImVec2(cursorX, ctrlY));
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(cancelPadX, 0.f));
-		if (ImGui::Button("Cancel##rigProgressStatus", ImVec2(w, ctrlH))) {
-			m_progress.requestCancel();
-		}
-		ImGui::PopStyleVar();
-		cursorX += w + gap;
-	}
-}
-
-void Mui::renderProgressFloating() {
-	if (m_progress.useStatusBar()) {
-		return;
-	}
-	const Progress::Snapshot snap = m_progress.snapshot();
-	if (!snap.visible) {
-		return;
-	}
-
-	ImGuiViewport* vp = ImGui::GetMainViewport();
-	ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f),
-							ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-	// Fixed width so shorter step labels do not shrink the window each tick.
-	ImGui::SetNextWindowSize(ImVec2(420.f, 0.f), ImGuiCond_Appearing);
-	ImGui::SetNextWindowSizeConstraints(ImVec2(420.f, 0.f), ImVec2(420.f, FLT_MAX));
-
-	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoCollapse |
-								   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize;
-	bool open = true;
-	if (!ImGui::Begin("Progress###rigProgressFloat", &open, flags)) {
-		ImGui::End();
-		return;
-	}
-	if (!open) {
-		m_progress.hide();
-		ImGui::End();
-		return;
-	}
-
-	ImGui::TextUnformatted(snap.title.c_str());
-	ImGui::ProgressBar(progressBarFraction(snap.progress), ImVec2(-1.f, 0.f));
-	ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + 400.f);
-	ImGui::TextWrapped("%s", snap.label.c_str());
-	ImGui::PopTextWrapPos();
-
-	if (snap.cancelable && snap.active) {
-		if (ImGui::Button("Cancel##rigProgressFloat", ImVec2(-1.f, 0.f))) {
-			m_progress.requestCancel();
-		}
-	}
-	ImGui::End();
-}
-
-void Mui::renderStatusBar() {
-	if (!statusBarVisible()) {
-		return;
-	}
-	const ImGuiViewport* viewport = ImGui::GetMainViewport();
-	const float h = (m_statusBarHeight > 0.f) ? m_statusBarHeight : ImGui::GetFrameHeight();
-	ImVec2 pos = viewport->WorkPos;
-	pos.y += viewport->WorkSize.y - h;
-	ImGuiWindowClass wc;
-	wc.ParentViewportId = viewport->ID;
-	ImGui::SetNextWindowClass(&wc);
-	ImGui::SetNextWindowViewport(viewport->ID);
-	ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
-	ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x, h), ImGuiCond_Always);
-	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-							 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
-							 ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
-							 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
-
-	const ImGuiStyle& style = ImGui::GetStyle();
-	const float padX = chromeBarPadX();
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padX, 0.f));
-	if (ImGui::Begin("##rigImGuiStatusBar", nullptr, flags)) {
-		// Same stroke as BeginMainMenuBar bottom edge (ImGuiCol_Border / FrameBorderSize).
-		{
-			const ImVec2 p = ImGui::GetWindowPos();
-			const float borderSz = (style.FrameBorderSize > 0.f) ? style.FrameBorderSize : 1.f;
-			ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, p.y),
-												ImVec2(p.x + ImGui::GetWindowWidth(), p.y),
-												ImGui::GetColorU32(ImGuiCol_Border), borderSz);
-		}
-
-		const bool lightTheme = isLightImGuiTheme();
-		const float lineH = ImGui::GetTextLineHeight();
-		const float textY = std::floor(std::max(1.f, (h - lineH) * 0.5f));
-		const float ctrlH = std::max(lineH + 2.f, h - 4.f);
-		const float ctrlY = std::floor(std::max(1.f, (h - ctrlH) * 0.5f));
-		const float btnPadX = uiPx(8.f);
-		const float slotGap = style.ItemSpacing.x;
-		const float sectionGap = uiPx(12.f);
-		const float contentLeft = padX;
-		const float contentRight = ImGui::GetWindowContentRegionMax().x;
-		const float totalAvail = std::max(0.f, contentRight - contentLeft);
-
-		// Resolve right-side structured slots once for this frame.
-		struct ResolvedSlot {
-			const StatusSlot* src = nullptr;
-			std::string raw;
-			std::string single;
-			bool wasMultiline = false;
-			StatusTone tone = StatusTone::Normal;
-			bool isButton = false;
-			bool enabled = true;
-			bool fixedWidth = false;
-			float width = 0.f;
-		};
-		std::vector<ResolvedSlot> resolved;
-		resolved.reserve(m_statusBar.slots().size());
-		for (const auto& slot : m_statusBar.slots()) {
-			ResolvedSlot r;
-			r.src = &slot;
-			r.raw = slot.text ? slot.text() : std::string{};
-			r.single = flattenStatusLine(r.raw, r.wasMultiline);
-			if (r.single.empty()) {
-				continue;
-			}
-			r.tone = slot.tone ? slot.tone() : StatusTone::Normal;
-			r.isButton = static_cast<bool>(slot.onClick);
-			r.enabled = (!r.isButton || !slot.enabled) ? true : slot.enabled();
-			r.fixedWidth = slot.width > 0.f;
-			const float naturalW =
-				ImGui::CalcTextSize(r.single.c_str()).x + (r.isButton ? btnPadX * 2.f : 0.f);
-			r.width = r.fixedWidth ? slot.width : naturalW;
-			resolved.push_back(std::move(r));
-		}
-
-		const std::string fpsText = (fpsDisplayMode() == 0) ? fpsStatusText() : std::string{};
-		const bool showProgress = m_progress.useStatusBar() && m_progress.snapshot().visible;
-		float leftReserve = 0.f;
-		if (!fpsText.empty()) {
-			leftReserve += ImGui::CalcTextSize(fpsText.c_str()).x;
-		}
-		if (editMode()) {
-			if (leftReserve > 0.f) {
-				leftReserve += sectionGap;
-			}
-			leftReserve += ImGui::CalcTextSize(kEditModeStatus).x;
-		}
-		if (showProgress) {
-			leftReserve += (leftReserve > 0.f ? sectionGap : 0.f) + uiPx(180.f);
-		} else if (!m_statusBar.left().empty()) {
-			leftReserve += (leftReserve > 0.f ? sectionGap : 0.f) + uiPx(96.f);
-		}
-
-		auto sumRight = [&]() {
-			float total = 0.f;
-			for (size_t i = 0; i < resolved.size(); ++i) {
-				total += resolved[i].width;
-				if (i + 1 < resolved.size()) {
-					total += slotGap;
-				}
-			}
-			return total;
-		};
-
-		// Keep action buttons and left chrome readable on narrow viewports by shrinking
-		// flexible text slots first, then fixed text slots if still over budget.
-		const float rightBudget =
-			std::max(0.f, totalAvail - (leftReserve > 0.f ? leftReserve + sectionGap : 0.f));
-		float rightTotal = sumRight();
-		if (rightTotal > rightBudget && !resolved.empty()) {
-			float excess = rightTotal - rightBudget;
-			auto shrinkPass = [&](bool fixedTextPass) {
-				float flexSum = 0.f;
-				const float minSlotW = uiPx(40.f);
-				for (const auto& r : resolved) {
-					if (!r.isButton && r.fixedWidth == fixedTextPass && r.width > minSlotW) {
-						flexSum += r.width - minSlotW;
-					}
-				}
-				if (flexSum <= 0.f || excess <= 0.f) {
-					return;
-				}
-				const float take = std::min(excess, flexSum);
-				for (auto& r : resolved) {
-					if (!r.isButton && r.fixedWidth == fixedTextPass && r.width > minSlotW) {
-						const float avail = r.width - minSlotW;
-						r.width -= take * (avail / flexSum);
-					}
-				}
-				excess -= take;
-			};
-			shrinkPass(false);
-			shrinkPass(true);
-			rightTotal = sumRight();
-		}
-
-		const float rightStartX = std::max(contentLeft, contentRight - rightTotal);
-		const float leftMaxX =
-			(rightTotal > 0.f) ? std::max(contentLeft, rightStartX - sectionGap) : contentRight;
-
-		// Left side: FPS, Edit Mode, single-line status text, inline progress bar.
-		float cursorX = contentLeft;
-		auto advanceLeft = [&](float w) { cursorX += w + sectionGap; };
-
-		if (!fpsText.empty() && cursorX < leftMaxX) {
-			bool clipped = false;
-			const std::string shown = fitStatusText(fpsText, leftMaxX - cursorX, clipped);
-			if (!shown.empty()) {
-				ImGui::SetCursorPos(ImVec2(cursorX, textY));
-				ImGui::TextUnformatted(shown.c_str());
-				advanceLeft(ImGui::CalcTextSize(shown.c_str()).x);
-			}
-		}
-		if (editMode() && cursorX < leftMaxX) {
-			bool clipped = false;
-			const std::string shown = fitStatusText(kEditModeStatus, leftMaxX - cursorX, clipped);
-			if (!shown.empty()) {
-				ImGui::SetCursorPos(ImVec2(cursorX, textY));
-				ImGui::TextUnformatted(shown.c_str());
-				advanceLeft(ImGui::CalcTextSize(shown.c_str()).x);
-			}
-		}
-		if (!m_statusBar.left().empty() && cursorX < leftMaxX) {
-			bool wasMultiline = false;
-			const std::string single = flattenStatusLine(m_statusBar.left(), wasMultiline);
-			const float textMax =
-				showProgress ? std::max(0.f, (leftMaxX - cursorX) * 0.45f) : (leftMaxX - cursorX);
-			bool clipped = false;
-			const std::string shown = fitStatusText(single, textMax, clipped);
-			if (!shown.empty()) {
-				ImGui::SetCursorPos(ImVec2(cursorX, textY));
-				ImGui::TextUnformatted(shown.c_str());
-				if ((clipped || wasMultiline) && ImGui::IsItemHovered()) {
-					drawStatusTooltip(m_statusBar.left());
-				}
-				advanceLeft(ImGui::CalcTextSize(shown.c_str()).x);
-			}
-		}
-		if (showProgress && cursorX < leftMaxX) {
-			drawProgressInStatusBar(cursorX, leftMaxX, textY, ctrlY, ctrlH);
-		}
-
-		// Right side: structured single-line slots owned and styled by Mui.
-		float slotX = rightStartX;
-		for (const auto& r : resolved) {
-			if (slotX >= contentRight) {
-				break;
-			}
-			const float drawW = std::min(r.width, contentRight - slotX);
-			if (drawW <= 1.f) {
-				slotX += r.width + slotGap;
-				continue;
-			}
-			ImGui::PushID(r.src->id.c_str());
-			if (r.isButton) {
-				ImGui::SetCursorPos(ImVec2(slotX, ctrlY));
-				ImGui::BeginDisabled(!r.enabled);
-				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(btnPadX, 0.f));
-				ImVec4 cNorm, cHov, cAct;
-				const bool tinted = statusButtonPalette(r.tone, cNorm, cHov, cAct);
-				if (tinted) {
-					ImGui::PushStyleColor(ImGuiCol_Button, cNorm);
-					ImGui::PushStyleColor(ImGuiCol_ButtonHovered, cHov);
-					ImGui::PushStyleColor(ImGuiCol_ButtonActive, cAct);
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 1.f, 1.f, 1.f));
-				}
-				bool clipped = false;
-				const std::string label =
-					fitStatusText(r.single, std::max(0.f, drawW - btnPadX * 2.f), clipped);
-				const std::string& shown = label.empty() ? r.single : label;
-				if (ImGui::Button(shown.c_str(), ImVec2(drawW, ctrlH))) {
-					r.src->onClick();
-				}
-				if (tinted) {
-					ImGui::PopStyleColor(4);
-				}
-				ImGui::PopStyleVar();
-				ImGui::EndDisabled();
-				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-					std::string tip = r.src->tooltip ? r.src->tooltip() : std::string{};
-					if ((clipped || r.wasMultiline) && tip.empty()) {
-						tip = r.raw;
-					}
-					drawStatusTooltip(tip);
-				}
-			} else {
-				bool clipped = false;
-				const std::string shown = fitStatusText(r.single, drawW, clipped);
-				if (!shown.empty()) {
-					ImGui::SetCursorPos(ImVec2(slotX, textY));
-					const ImVec4 col = statusTextColor(r.tone, lightTheme);
-					ImGui::PushStyleColor(ImGuiCol_Text, col);
-					ImGui::TextUnformatted(shown.c_str());
-					ImGui::PopStyleColor();
-					if (ImGui::IsItemHovered()) {
-						std::string tip = r.src->tooltip ? r.src->tooltip() : std::string{};
-						if (clipped || r.wasMultiline) {
-							if (tip.empty()) {
-								tip = r.raw;
-							} else if (tip != r.raw) {
-								tip = r.raw + "\n\n" + tip;
-							}
-						}
-						drawStatusTooltip(tip);
-					}
-				}
-			}
-			ImGui::PopID();
-			slotX += r.width + slotGap;
-		}
-	}
-	ImGui::End();
-	ImGui::PopStyleVar(3);
 }
 
 } // namespace rigkit

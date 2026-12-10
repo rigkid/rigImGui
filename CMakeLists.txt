@@ -64,8 +64,14 @@ set(PACK_SOURCES
     src/rigImGui.cpp
     src/rigImGui.h
     src/Mui.cpp
+    src/MuiHostPanels.cpp
+    src/MuiStatusBar.cpp
+    src/MuiToolRail.cpp
     src/MuiWorkspaces.cpp
     src/Mui.h
+    src/FileThumbnailTypes.h
+    src/GizmoOp.h
+    src/UiPrefs.h
     src/ImGuiStyleKit.cpp
     src/ImGuiStyleKit.h
     src/MWindow.cpp

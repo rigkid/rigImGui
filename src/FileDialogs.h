@@ -22,6 +22,8 @@ struct GLFWwindow;
 
 namespace rigkit {
 
+class MSettings;
+
 /** Design (1x) size of the open/save browser - pass through uiPx at open.
  * Room for the quick-access sidebar plus a usable file list. */
 inline constexpr int kFileDialogDesignW = 1100;
@@ -239,6 +241,24 @@ class FileDialogs {
 	/** @brief Pack-registered CPU decoder for one file extension. */
 	void registerThumbnailDecoder(const std::string& extension, FileThumbnailDecoder decoder);
 
+	/**
+	 * @brief Bind host MSettings for pinned folders, view mode, hidden files, and recent files.
+	 * @details Loads persisted file-browser preferences immediately when @p settings is non-null.
+	 */
+	void bindSettings(MSettings* settings);
+	std::vector<std::string> loadRecentFilesFromSettings(int maxFiles = 10) const;
+	void persistRecentFiles(const std::vector<std::string>& files);
+	void loadPinnedFoldersFromSettings();
+	void persistPinnedFolders();
+	void loadFileBrowserViewFromSettings();
+	void persistFileBrowserView();
+	void loadFileBrowserHiddenFromSettings();
+	void persistFileBrowserHidden();
+
+	/** @brief Current view mode as persisted string (`"icons"` or `"details"`). */
+	std::string viewModeName() const;
+	void setViewModeName(const std::string& mode);
+
   private:
 	void applyLayout();
 	void showOpen(const std::string& title, std::vector<std::string> filters, bool many);
@@ -277,6 +297,7 @@ class FileDialogs {
 	bool m_pinsChanged = false;	  ///< User pinned/unpinned since last consume.
 	bool m_viewChanged = false;	  ///< User toggled Details / Icons since last consume.
 	bool m_hiddenChanged = false; ///< User toggled Hidden files since last consume.
+	MSettings* m_settings = nullptr;
 };
 
 } // namespace rigkit

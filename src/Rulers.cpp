@@ -3,7 +3,7 @@
 #include "ecs/MEcs.h"
 #include "CGuide.h"
 #include "CSpatialFrame.h"
-#include "Mui.h"
+#include "UiPrefs.h"
 
 #include <algorithm>
 #include <cmath>

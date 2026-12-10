@@ -5,154 +5,43 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "core/IMui.h"
-#include "core/json.h"
 #include "core/util/Progress.h"
-#include "core/util/View2D.h"
-#include "ecs/PropertyReflection.h"
-#include "FileDialogs.h"
-#include "HostMenuBar.h"
-#include "ImGuiStyleKit.h"
+#include "FileThumbnailTypes.h"
+#include "GizmoOp.h"
 #include "MWindow.h"
 #include "PanelIds.h"
-#include "Rulers.h"
 #include "ShortcutManager.h"
 #include "SlotPanel.h"
 #include "StatusBar.h"
-#include "TtfKern.h"
+#include "UiPrefs.h"
 #include "rigGui.h"
 
 struct GLFWwindow;
 struct ImFontAtlas;
-struct ImGuiContext;
 class ImMidiMapper;
-struct ImGuiSettingsHandler;
-struct ImGuiTextBuffer;
 
 namespace rigkit {
+class FileDialogs;
+class HostMenuBar;
 class RigKitEngine;
+class TtfKern;
 class UndoStack;
-namespace ecs {
-class SEvent;
-}
-} // namespace rigkit
-
-namespace rigkit {
-
-struct Notification {
-	std::string message;
-	NotificationType type;
-	float timeRemaining;
-};
-
-struct Modal {
-	std::string title;
-	std::string message;
-	NotificationType type;
-	std::function<void()> onOk;
-	bool open = true;
-};
-
-/** @brief Built-in host panels created on demand by Mui::addHostPanel. */
-enum class HostPanel {
-	Log,
-	Windows,
-	Debug,
-	Properties,
-	Entities,
-	Scene,
-	Layers,
-	Viewport,
-	Shortcuts,
-	Theme,
-	Preferences,
-	MidiMap
-};
-
-/// Pack-owned preference POD (registered on MSettings as "rigImGui.ui" / label "Interface").
-struct UiPrefs {
-	int theme = 0;		   // ImGuiTheme as int (0=Dark, 1=Light)
-	std::string themeFile; // empty = base only; else color-scheme JSON
-						   // (user/themes or data/themes)
-	float hueShift = 0.f;  ///< Turns added to theme colors after the scheme loads. 0 leaves them.
-	std::string fontFile;  // empty = Inter Variable (or Roboto); else TTF under data/fonts
-	float fontSize = 16.0f;
-	float fontWeight = 400.f;  ///< OpenType wght (100-900). Needs a variable font + FreeType.
-	bool chromeKerning = true; ///< Pair kerning on chrome labels (TTF `kern` or setChromeKernFn)
-	bool confirmQuit = false;
-	float notificationSeconds = 3.0f;
-	float notificationWidth = 320.f;				 ///< logical px; clamped 160-600, scaled by DPI
-	int rulerUnit = static_cast<int>(RulerUnit::Mm); // default mm for plotter hosts
-	float rulerThickness = 18.f;
-	bool rulerMinorTicks = true;
-	float rulerMajorPx = 50.f; ///< target pixels between major ticks
-	bool progressUseStatusBar = true;
-	float progressAutoHideSeconds = 2.0f;
-	bool showStatusBar = true;
-	/// 0 = Status Bar, 1 = Menu Bar, 2 = Off
-	int fpsDisplay = 0;
-	/// ImGui multi-viewport: drag panels into their own OS windows. Desktop only.
-	bool detachableWindows = true;
-	/// Corner drags keep the starting aspect. Shift still does this for one gesture.
-	bool keepProportion = false;
-	/// Icon-only glyph in 1x pixels. Buttons match the interface font first;
-	/// this only raises them. A thinner strip scales that button down.
-	float toolIconSize = 16.f;
-
-	std::vector<sProp> GetProperties() {
-		static constexpr const char* kThemeNames[] = {
-			"Dark",
-			"Light",
-		};
-		static constexpr const char* kFpsDisplayNames[] = {
-			"Status Bar",
-			"Menu Bar",
-			"Off",
-		};
-		static_assert(sizeof(kThemeNames) / sizeof(kThemeNames[0]) == kImGuiThemeCount);
-		static_assert(sizeof(kRulerUnitNames) / sizeof(kRulerUnitNames[0]) == kRulerUnitCount);
-		return {
-			{0, "Theme", EPT_ENUM, &theme, kThemeNames, kImGuiThemeCount},
-			{1, "Theme File", EPT_STRING, &themeFile},
-			{18, "Hue Shift", EPT_FLOAT, &hueShift},
-			{2, "Font File", EPT_STRING, &fontFile},
-			{3, "Font Size", EPT_FLOAT, &fontSize},
-			{16, "Font Weight", EPT_FLOAT, &fontWeight},
-			{15, "Chrome Kerning", EPT_BOOL, &chromeKerning},
-			{4, "Confirm Quit", EPT_BOOL, &confirmQuit},
-			{5, "Notification Seconds", EPT_FLOAT, &notificationSeconds},
-			{14, "Notification Width", EPT_FLOAT, &notificationWidth},
-			{6, "Ruler Unit", EPT_ENUM, &rulerUnit, kRulerUnitNames, kRulerUnitCount},
-			{7, "Ruler Thickness", EPT_FLOAT, &rulerThickness},
-			{8, "Ruler Minor Ticks", EPT_BOOL, &rulerMinorTicks},
-			{9, "Ruler Major Spacing (px)", EPT_FLOAT, &rulerMajorPx},
-			{10, "Progress In Status Bar", EPT_BOOL, &progressUseStatusBar},
-			{11, "Progress Auto-Hide Seconds", EPT_FLOAT, &progressAutoHideSeconds},
-			{12, "Show Status Bar", EPT_BOOL, &showStatusBar},
-			{13, "FPS Display", EPT_ENUM, &fpsDisplay, kFpsDisplayNames, 3},
-#if !defined(RIGKIT_GLES)
-			{17, "Detachable Windows", EPT_BOOL, &detachableWindows},
-#endif
-			{19, "Keep Proportion", EPT_BOOL, &keepProportion},
-			{20, "Tool Icon Size", EPT_FLOAT, &toolIconSize},
-		};
-	}
-};
+struct View2D;
 
 /// rigImGui IMui fulfillment - default RigKit UI pack.
 /// Themes/fonts/style extras: ImGuiStyleKit.
 class Mui : public IMui {
   public:
-	/** @brief Alias of pack thumbnail types (see ThumbnailCache.h). */
+	/** @brief Alias of pack thumbnail types (see FileThumbnailTypes.h). */
 	using FileThumbnailPixels = rigkit::FileThumbnailPixels;
 	using FileThumbnailDecoder = rigkit::FileThumbnailDecoder;
 	using FileDialogCallback = gui::FileDialogCallback;
 
 	/** @brief Gizmo op (Select V, Move W, Rotate E, Scale R). ImGui chrome only. */
-	enum class GizmoOp { Select, Translate, Rotate, Scale };
+	using GizmoOp = rigkit::GizmoOp;
 
 	/**
 	 * @brief One character on the monitor grid (character-grid chrome).
@@ -241,7 +130,7 @@ class Mui : public IMui {
 	/// Remove a saved workspace. `Standard` and session `imgui` cannot be deleted.
 	bool deleteWorkspace(const std::string& name);
 	/// Active workspace name; empty when the session layout is unnamed.
-	std::string currentWorkspace() const { return m_currentWorkspace; }
+	std::string currentWorkspace() const;
 	/// Saved workspace names, sorted (session `imgui.ini` excluded).
 	std::vector<std::string> workspaceNames() const;
 	/// Built-in default workspace name (seeded once from the first settled layout).
@@ -310,16 +199,7 @@ class Mui : public IMui {
 	 * empty function to remove a seed. Names match workspace files
 	 * case-sensitively after `resolveWorkspaceCase`.
 	 */
-	void setWorkspaceDockBuilder(std::string name, std::function<void(ImGuiID dockspaceId)> fn) {
-		if (name.empty()) {
-			return;
-		}
-		if (!fn) {
-			m_workspaceDockBuilders.erase(name);
-			return;
-		}
-		m_workspaceDockBuilders[std::move(name)] = std::move(fn);
-	}
+	void setWorkspaceDockBuilder(std::string name, std::function<void(ImGuiID dockspaceId)> fn);
 
 	/**
 	 * @brief One-shot host dock layout used to seed `Standard.ini` when missing.
@@ -471,7 +351,7 @@ class Mui : public IMui {
 	bool chromeKerning() const { return m_uiPrefs.chromeKerning; }
 	void setChromeKernFn(ChromeKernFn fn, void* user);
 	/** @brief Loaded `kern` pairs, or 0 when using a custom fn / none. */
-	int chromeKernPairCount() const { return m_ttfKern.pairCount(); }
+	int chromeKernPairCount() const;
 
 	Progress* progress() override { return &m_progress; }
 
@@ -574,8 +454,8 @@ class Mui : public IMui {
 	/** @brief Select / Move / Rotate / Scale. Edit Mode or a gizmo drawer. */
 	bool gizmoChrome() const { return editModeEnabled() || static_cast<bool>(m_gizmoDrawer); }
 
-	bool toolRailVisible() const { return m_toolRailOpen; }
-	void setToolRailVisible(bool v) { m_toolRailOpen = v; }
+	bool toolRailVisible() const;
+	void setToolRailVisible(bool v);
 
 	/**
 	 * @brief Bind the central bed's View2D so host rulers / 2D handles match the sheet.
@@ -653,6 +533,18 @@ class Mui : public IMui {
 	std::string fpsStatusText() const;
 
   private:
+	struct ToolRailState;
+	struct ToolRailStateDeleter {
+		void operator()(ToolRailState* p) const;
+	};
+	ToolRailState& toolRailState();
+
+	struct WorkspaceState;
+	struct WorkspaceStateDeleter {
+		void operator()(WorkspaceState* p) const;
+	};
+	WorkspaceState& workspaceState();
+
 	void renderNotifications();
 	void renderModals();
 	void renderAbout();
@@ -668,36 +560,20 @@ class Mui : public IMui {
 	void syncFpsChromeFromPrefs();
 	void flushExportPng();
 	void syncProgressFromPrefs();
-	void loadRecentFilesFromSettings();
-	void persistRecentFiles();
-	void loadPinnedFoldersFromSettings();
-	void persistPinnedFolders();
-	void loadFileBrowserViewFromSettings();
-	void persistFileBrowserView();
-	void loadFileBrowserHiddenFromSettings();
-	void persistFileBrowserHidden();
 	void bindShellSurfaceBackend();
 	void syncShellShortcuts();
-	bool loadWorkspaceIniWithAliases(const std::string& path);
-	void persistCurrentWorkspace();
+
+	void loadWorkspaceFromSettings();
+	void configureWorkspaceIniPath();
 	void registerVisibilitySettingsHandler();
-	void queueStartupWorkspace();
+	void flushPendingWorkspaceLoad();
 	void applyPendingWindowVisibility();
 	void maybeSeedStandardWorkspace();
 	static bool workspaceFileExists(const std::string& name);
 
-	static void RigVisibility_ClearAll(ImGuiContext* ctx, ImGuiSettingsHandler* handler);
-	static void RigVisibility_ReadInit(ImGuiContext* ctx, ImGuiSettingsHandler* handler);
-	static void* RigVisibility_ReadOpen(ImGuiContext* ctx, ImGuiSettingsHandler* handler,
-										const char* name);
-	static void RigVisibility_ReadLine(ImGuiContext* ctx, ImGuiSettingsHandler* handler,
-									   void* entry, const char* line);
-	static void RigVisibility_ApplyAll(ImGuiContext* ctx, ImGuiSettingsHandler* handler);
-	static void RigVisibility_WriteAll(ImGuiContext* ctx, ImGuiSettingsHandler* handler,
-									   ImGuiTextBuffer* out_buf);
-
 	static const char* hostPanelTitle(HostPanel panel);
 	std::shared_ptr<ImGuiPanel> ensureHostPanel(HostPanel panel);
+	bool hasActiveToolRail() const;
 	bool statusBarVisible() const { return m_uiPrefs.showStatusBar; }
 	/// 0 Status Bar, 1 Menu Bar, 2 Off
 	int fpsDisplayMode() const {
@@ -709,16 +585,12 @@ class Mui : public IMui {
 	size_t m_syncedShellShortcuts = 0;
 	std::unique_ptr<MWindow> m_windowManager;
 	std::unique_ptr<HostMenuBar> m_menuBar;
+	std::unique_ptr<FileDialogs> m_fileDialogs;
+	std::unique_ptr<TtfKern> m_ttfKern;
+	std::unique_ptr<ToolRailState, ToolRailStateDeleter> m_toolRail;
+	std::unique_ptr<WorkspaceState, WorkspaceStateDeleter> m_workspace;
 	GLFWwindow* m_window = nullptr;
 	ImGuiTheme m_currentTheme = ImGuiTheme::Dark;
-	std::string m_currentWorkspace;		///< Active workspace name; empty = unnamed
-	std::string m_pendingWorkspaceLoad; ///< Ini path applied before next NewFrame
-	std::string m_iniPath;				///< Stable storage for io.IniFilename pointer
-	std::unordered_map<std::string, bool> m_pendingVisibility; ///< From [RigVisibility]
-	bool m_rigVisibilitySectionSeen = false; ///< Set while parsing a RigVisibility block
-	bool m_applyPendingVisibility = false;	 ///< Apply hide-all / show-listed after LoadIni
-	bool m_startupWorkspaceQueued = false;	 ///< First-frame session/preset restore ran
-	bool m_standardSeedAttempted = false;	 ///< One-shot Standard.ini creation
 
 	std::deque<Notification> m_notifications;
 	std::deque<Modal> m_modals;
@@ -730,17 +602,10 @@ class Mui : public IMui {
 	StatusBar m_statusBar;
 	Progress m_progress;
 	std::function<std::string()> m_menuBarRightStatus;
-	FileDialogs m_fileDialogs;
 	bool m_defaultShortcutsReady = false;
 	bool m_defaultStatusReady = false;
 	bool m_rulersVisible = false;
 	bool m_handles2D = true;
-	bool m_toolRailOpen = true;
-	std::string m_toolHoldId;	  ///< Rail button currently held toward a flyout.
-	double m_toolHoldSince = 0.0; ///< ImGui time the hold started.
-	bool m_toolHoldFired = false; ///< Flyout already opened for this hold.
-	/// Last flyout member chosen per group (group -> tool id); rail click re-arms it.
-	std::unordered_map<std::string, std::string> m_toolGroupChoice;
 	const View2D* m_contentView = nullptr;
 	std::string m_contentUnit = "px";
 	bool m_exportPngPending = false;
@@ -752,12 +617,6 @@ class Mui : public IMui {
 	};
 	std::vector<ViewportOverlay> m_viewportOverlays;
 	int m_nextViewportOverlay = 1;
-	struct ToolRailAccessory {
-		std::string id;
-		std::function<void(bool horizontal)> draw;
-		std::string contextDomain;
-	};
-	std::vector<ToolRailAccessory> m_toolRailAccessories;
 	std::vector<PreferencesDrawer> m_preferencesDrawers;
 	struct ModalDrawer {
 		std::string id;
@@ -767,15 +626,11 @@ class Mui : public IMui {
 	std::function<void()> m_viewMenuExtra;
 	static constexpr int kMaxRecentFiles = 10;
 
-	void installWorkspaceDockSeed();
-	bool hasActiveToolRail() const;
-
 	bool m_imguiReady = false;
 	bool m_dockPassthroughCentral = false;
 	bool m_inImGuiFrame = false;
 	bool m_pendingFontReload = false;
 	std::function<void(ImGuiID)> m_dockLayoutBuilder;
-	std::unordered_map<std::string, std::function<void(ImGuiID)>> m_workspaceDockBuilders;
 	ImGuiID m_dockspaceId = 0;
 	ImGuiID m_centralDockNodeId = 0;
 	float m_centralX = 0.f;
@@ -789,7 +644,6 @@ class Mui : public IMui {
 	std::string m_appliedFontFile;
 	float m_appliedFontSize = -1.f;
 	float m_appliedFontWeight = -1.f;
-	TtfKern m_ttfKern;
 	ChromeKernFn m_chromeKernFn = nullptr;
 	void* m_chromeKernUser = nullptr;
 	std::vector<std::function<void(ImFontAtlas&)>> m_fontAtlasHooks;

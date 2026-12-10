@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ecs/MEcs.h"
-#include "Mui.h"
+#include "GizmoOp.h"
 
 namespace rigkit {
 class UndoStack;
@@ -13,6 +13,6 @@ class UndoStack;
  * @return true if a handle was drawn.
  */
 bool drawSelectedHandle2D(MEcs& ecs, float originX, float originY, float scale,
-						  Mui::GizmoOp op = Mui::GizmoOp::Select, UndoStack* undo = nullptr);
+						  GizmoOp op = GizmoOp::Select, UndoStack* undo = nullptr);
 
 } // namespace rigkit
