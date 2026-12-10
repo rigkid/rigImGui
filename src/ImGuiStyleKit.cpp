@@ -269,18 +269,27 @@ void bindWeightLoader(ImFontAtlas* atlas, float weight) {
 
 #endif
 
+std::filesystem::path canonicalOrNormal(const std::filesystem::path& p) {
+	std::error_code ec;
+	const std::filesystem::path resolved = std::filesystem::weakly_canonical(p, ec);
+	if (!ec && !resolved.empty()) {
+		return resolved;
+	}
+	return p.lexically_normal();
+}
+
 std::filesystem::path findFontFile(const std::string& fontsSearchDir, const char* fileName) {
 	namespace fs = std::filesystem;
 	std::vector<fs::path> candidates;
 	if (!fontsSearchDir.empty()) {
-		candidates.emplace_back(fs::path(fontsSearchDir) / fileName);
+		candidates.emplace_back(AppPaths::toPath(fontsSearchDir) / fileName);
 	}
 	candidates.emplace_back(fs::path("packs/rigImGui/fonts") / fileName);
 	candidates.emplace_back(fs::path("assets/fonts") / fileName);
 	for (const auto& p : candidates) {
 		std::error_code ec;
 		if (fs::is_regular_file(p, ec)) {
-			return fs::weakly_canonical(p, ec);
+			return canonicalOrNormal(p);
 		}
 	}
 	return {};
@@ -289,14 +298,14 @@ std::filesystem::path findFontFile(const std::string& fontsSearchDir, const char
 std::vector<std::filesystem::path> themeSearchDirs() {
 	namespace fs = std::filesystem;
 	std::vector<fs::path> dirs;
-	dirs.emplace_back(AppPaths::getThemesDir());
-	dirs.emplace_back(AppPaths::joinPath(AppPaths::getDataDir(), "themes"));
+	dirs.emplace_back(AppPaths::toPath(AppPaths::getThemesDir()));
+	dirs.emplace_back(AppPaths::toPath(AppPaths::joinPath(AppPaths::getDataDir(), "themes")));
 	dirs.emplace_back("packs/rigImGui/themes");
 	return dirs;
 }
 
 bool isThemeJson(const std::filesystem::path& p) {
-	auto e = p.extension().string();
+	auto e = AppPaths::fromPath(p.extension());
 	for (char& c : e) {
 		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 	}
@@ -316,15 +325,10 @@ void fillThemeMeta(ThemeFile& t, const json& j) {
 }
 
 ThemeFile makeThemeFile(const std::filesystem::path& p, bool shipped) {
-	namespace fs = std::filesystem;
 	ThemeFile t;
-	t.fileName = p.filename().string();
-	std::error_code ec;
-	t.path = fs::weakly_canonical(p, ec).string();
-	if (t.path.empty()) {
-		t.path = p.lexically_normal().string();
-	}
-	t.name = p.stem().string();
+	t.fileName = AppPaths::fromPath(p.filename());
+	t.path = AppPaths::fromPath(canonicalOrNormal(p));
+	t.name = AppPaths::fromPath(p.stem());
 	t.shipped = shipped;
 	std::ifstream in(p);
 	if (in.is_open()) {
@@ -439,31 +443,31 @@ std::string resolveThemePath(const std::string& pathOrName) {
 	if (pathOrName.empty()) {
 		return {};
 	}
-	fs::path p(pathOrName);
+	fs::path p = AppPaths::toPath(pathOrName);
 	std::error_code ec;
 	if (p.is_absolute()) {
 		if (fs::is_regular_file(p, ec)) {
-			return fs::weakly_canonical(p, ec).string();
+			return AppPaths::fromPath(canonicalOrNormal(p));
 		}
-		return p.lexically_normal().string();
+		return AppPaths::fromPath(p.lexically_normal());
 	}
 	for (const auto& dir : themeSearchDirs()) {
 		const fs::path cand = dir / p;
 		if (fs::is_regular_file(cand, ec)) {
-			return fs::weakly_canonical(cand, ec).string();
+			return AppPaths::fromPath(canonicalOrNormal(cand));
 		}
 	}
-	return (fs::path(AppPaths::getThemesDir()) / p).lexically_normal().string();
+	return AppPaths::fromPath((AppPaths::toPath(AppPaths::getThemesDir()) / p).lexically_normal());
 }
 
 std::string themePathForSave(const std::string& pathOrName) {
 	namespace fs = std::filesystem;
 	const std::string name = pathOrName.empty() ? "custom.json" : pathOrName;
-	fs::path p(name);
+	fs::path p = AppPaths::toPath(name);
 	if (p.is_absolute()) {
-		return p.lexically_normal().string();
+		return AppPaths::fromPath(p.lexically_normal());
 	}
-	return (fs::path(AppPaths::getThemesDir()) / p).lexically_normal().string();
+	return AppPaths::fromPath((AppPaths::toPath(AppPaths::getThemesDir()) / p).lexically_normal());
 }
 
 const ThemeFile* findThemeFile(const std::vector<ThemeFile>& files, const std::string& pathOrName) {
@@ -679,9 +683,10 @@ bool saveStyleToFile(const std::string& path, const ImGuiStyle& style, int baseT
 	if (path.empty()) {
 		return false;
 	}
+	const std::filesystem::path fsPath = AppPaths::toPath(path);
 	std::error_code ec;
-	std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-	std::ofstream out(path);
+	std::filesystem::create_directories(fsPath.parent_path(), ec);
+	std::ofstream out(fsPath);
 	if (!out.is_open()) {
 		spdlog::error("[rigImGui] Failed to save theme to {}", path);
 		return false;
@@ -695,7 +700,7 @@ bool loadStyleFromFile(const std::string& path, ImGuiStyle& style, int* outBaseT
 	if (path.empty()) {
 		return false;
 	}
-	std::ifstream in(path);
+	std::ifstream in(AppPaths::toPath(path));
 	if (!in.is_open()) {
 		spdlog::warn("[rigImGui] Theme file not found: {}", path);
 		return false;
@@ -749,19 +754,20 @@ bool loadFonts(ImGuiIO& io, const std::string& fontsSearchDir, const std::string
 		if (!fs::is_regular_file(p, ec)) {
 			return false;
 		}
-		if (io.Fonts->AddFontFromFileTTF(p.string().c_str(), uiSize, nullptr, kBodyGlyphRanges)) {
-			spdlog::info("[rigImGui] Loaded UI font from {}", p.string());
+		const std::string pUtf8 = AppPaths::fromPath(p);
+		if (io.Fonts->AddFontFromFileTTF(pUtf8.c_str(), uiSize, nullptr, kBodyGlyphRanges)) {
+			spdlog::info("[rigImGui] Loaded UI font from {}", pUtf8);
 			return true;
 		}
 		return false;
 	};
 
 	if (!bodyFontPath.empty()) {
-		fs::path custom(bodyFontPath);
+		fs::path custom = AppPaths::toPath(bodyFontPath);
 		if (custom.is_absolute()) {
 			loadedBody = tryAddFile(custom);
 		} else {
-			loadedBody = tryAddFile(fs::path(fontsSearchDir) / custom);
+			loadedBody = tryAddFile(AppPaths::toPath(fontsSearchDir) / custom);
 			if (!loadedBody) {
 				loadedBody = tryAddFile(custom);
 			}
@@ -812,8 +818,9 @@ bool loadFonts(ImGuiIO& io, const std::string& fontsSearchDir, const std::string
 		// buttons with equal FramePadding look optically centred.
 		icons.GlyphOffset.y = uiSize * 0.08f;
 		static const ImWchar ranges[] = {ICON_MIN_FA, ICON_MAX_FA, 0};
-		io.Fonts->AddFontFromFileTTF(faPath.string().c_str(), uiSize, &icons, ranges);
-		spdlog::info("[rigImGui] Merged Font Awesome from {}", faPath.string());
+		const std::string faUtf8 = AppPaths::fromPath(faPath);
+		io.Fonts->AddFontFromFileTTF(faUtf8.c_str(), uiSize, &icons, ranges);
+		spdlog::info("[rigImGui] Merged Font Awesome from {}", faUtf8);
 	} else {
 		spdlog::warn("[rigImGui] No {} - IconFont headers present but glyphs inactive",
 					 FONT_ICON_FILE_NAME_FAS);
@@ -830,19 +837,19 @@ std::string resolveBodyFontPath(const std::string& fontsSearchDir,
 	std::error_code ec;
 	auto existsFile = [&](const fs::path& p) -> std::string {
 		if (fs::is_regular_file(p, ec)) {
-			return fs::weakly_canonical(p, ec).string();
+			return AppPaths::fromPath(canonicalOrNormal(p));
 		}
 		return {};
 	};
 
 	if (!bodyFontPath.empty()) {
-		fs::path custom(bodyFontPath);
+		fs::path custom = AppPaths::toPath(bodyFontPath);
 		if (custom.is_absolute()) {
 			if (auto s = existsFile(custom); !s.empty()) {
 				return s;
 			}
 		} else {
-			if (auto s = existsFile(fs::path(fontsSearchDir) / custom); !s.empty()) {
+			if (auto s = existsFile(AppPaths::toPath(fontsSearchDir) / custom); !s.empty()) {
 				return s;
 			}
 			if (auto s = existsFile(custom); !s.empty()) {
@@ -853,11 +860,11 @@ std::string resolveBodyFontPath(const std::string& fontsSearchDir,
 
 	const auto inter = findFontFile(fontsSearchDir, "InterVariable.ttf");
 	if (!inter.empty()) {
-		return inter.string();
+		return AppPaths::fromPath(inter);
 	}
 	const auto roboto = findFontFile(fontsSearchDir, "Roboto-Regular.ttf");
 	if (!roboto.empty()) {
-		return roboto.string();
+		return AppPaths::fromPath(roboto);
 	}
 	return {};
 }

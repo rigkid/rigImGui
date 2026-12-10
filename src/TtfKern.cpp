@@ -1,5 +1,7 @@
 #include "TtfKern.h"
 
+#include "core/util/AppPaths.h"
+
 #include <cstring>
 #include <fstream>
 #include <vector>
@@ -49,7 +51,7 @@ void TtfKern::clear() {
 
 bool TtfKern::loadFromFile(const std::string& path) {
 	clear();
-	std::ifstream in(path, std::ios::binary);
+	std::ifstream in(AppPaths::toPath(path), std::ios::binary);
 	if (!in) {
 		return false;
 	}

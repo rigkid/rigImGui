@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <spdlog/spdlog.h>
 #include <string>
 #include <vector>
@@ -36,19 +37,31 @@ std::string exportFramebufferPng(int width, int height, const std::string& sugge
 	}
 
 	namespace fs = std::filesystem;
-	const fs::path dir = fs::path(AppPaths::getDataDir()) / "export";
+	const fs::path dir = AppPaths::toPath(AppPaths::getDataDir()) / "export";
 	std::error_code ec;
 	fs::create_directories(dir, ec);
 	const std::string base = suggestedName.empty() ? "export" : suggestedName;
-	fs::path path = dir / (base + ".png");
+	fs::path path = dir / AppPaths::toPath(base + ".png");
 	int n = 1;
-	while (fs::exists(path)) {
-		path = dir / (base + "_" + std::to_string(n++) + ".png");
+	while (fs::exists(path, ec)) {
+		path = dir / AppPaths::toPath(base + "_" + std::to_string(n++) + ".png");
 	}
 
-	const std::string out = path.lexically_normal().string();
-	if (!stbi_write_png(out.c_str(), width, height, 4, flipped.data(),
-						static_cast<int>(rowBytes))) {
+	const std::string out = AppPaths::fromPath(path.lexically_normal());
+	// Stream via std::filesystem::path so Windows uses wide _wfopen on Unicode / UNC paths.
+	std::ofstream file(path, std::ios::binary);
+	if (!file.is_open()) {
+		spdlog::error("[rigImGui] Failed to open PNG for writing: {}", out);
+		return {};
+	}
+	auto writeChunk = [](void* ctx, void* data, int size) {
+		if (size > 0) {
+			static_cast<std::ofstream*>(ctx)->write(static_cast<const char*>(data), size);
+		}
+	};
+	if (!stbi_write_png_to_func(writeChunk, &file, width, height, 4, flipped.data(),
+								static_cast<int>(rowBytes)) ||
+		!file.good()) {
 		spdlog::error("[rigImGui] Failed to write PNG: {}", out);
 		return {};
 	}

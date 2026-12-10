@@ -62,7 +62,7 @@ namespace ImGui
 
         explicit FileBrowser(
             ImGuiFileBrowserFlags flags = 0,
-            std::filesystem::path defaultDirectory = std::filesystem::current_path());
+            std::filesystem::path defaultDirectory = {});
 
         FileBrowser(const FileBrowser &copyFrom);
 
@@ -109,7 +109,7 @@ namespace ImGui
         bool HasSelected() const noexcept;
 
         // set current browsing directory
-        bool SetDirectory(const std::filesystem::path &dir = std::filesystem::current_path());
+        bool SetDirectory(const std::filesystem::path &dir = {});
 
         // Jump to a dropped file or folder. A folder becomes the current
         // directory. A file opens its parent and is selected (and, on a save
@@ -117,7 +117,7 @@ namespace ImGui
         void RevealPath(const std::filesystem::path &path);
 
         // legacy interface. use SetDirectory instead.
-        bool SetPwd(const std::filesystem::path &dir = std::filesystem::current_path())
+        bool SetPwd(const std::filesystem::path &dir = {})
         {
             return SetDirectory(dir);
         }
@@ -441,6 +441,12 @@ inline ImGui::FileBrowser::FileBrowser(ImGuiFileBrowserFlags flags, std::filesys
     if(flags_ & ImGuiFileBrowserFlags_CreateNewDir)
     {
         newDirNameBuffer_.resize(32, '\0');
+    }
+
+    if(defaultDirectory_.empty())
+    {
+        std::error_code cwdEc;
+        defaultDirectory_ = std::filesystem::current_path(cwdEc);
     }
 
     SetTitle("file browser");
@@ -1385,8 +1391,14 @@ inline bool ImGui::FileBrowser::HasSelected() const noexcept
 
 inline bool ImGui::FileBrowser::SetDirectory(const std::filesystem::path &dir)
 {
+    std::filesystem::path target = dir;
+    if(target.empty())
+    {
+        std::error_code cwdEc;
+        target = std::filesystem::current_path(cwdEc);
+    }
     const std::filesystem::path preferredFallback = this->GetDirectory();
-    return SetCurrentDirectoryInternal(dir, preferredFallback);
+    return SetCurrentDirectoryInternal(target, preferredFallback);
 }
 
 inline const std::filesystem::path &ImGui::FileBrowser::GetDirectory() const noexcept

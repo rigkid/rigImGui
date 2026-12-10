@@ -1,6 +1,7 @@
 #include "ThumbnailCache.h"
 
 #include "rendering/U_gladGlfw.h"
+#include "core/util/AppPaths.h"
 
 #include <algorithm>
 #include <cctype>
@@ -253,7 +254,7 @@ ThumbnailCache::~ThumbnailCache() {
 }
 
 std::string ThumbnailCache::normalizeExt(const std::filesystem::path& path) {
-	std::string ext = path.extension().string();
+	std::string ext = AppPaths::fromPath(path.extension());
 	for (char& c : ext) {
 		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 	}
@@ -261,13 +262,11 @@ std::string ThumbnailCache::normalizeExt(const std::filesystem::path& path) {
 }
 
 std::string ThumbnailCache::pathKey(const std::filesystem::path& path) {
-	const std::u8string u8 = path.lexically_normal().u8string();
-	return std::string(u8.begin(), u8.end());
+	return AppPaths::fromPath(path.lexically_normal());
 }
 
 std::string ThumbnailCache::pathUtf8(const std::filesystem::path& path) {
-	const std::u8string u8 = path.u8string();
-	return std::string(u8.begin(), u8.end());
+	return AppPaths::fromPath(path);
 }
 
 void ThumbnailCache::registerDecoder(const std::string& extension, FileThumbnailDecoder decoder) {

@@ -10,8 +10,7 @@ namespace {
 std::vector<std::filesystem::path> g_osDrops;
 
 std::filesystem::path pathFromUtf8(const char* text) {
-	const std::string bytes(text);
-	return std::filesystem::path(std::u8string(bytes.begin(), bytes.end()));
+	return text ? AppPaths::toPath(text) : std::filesystem::path{};
 }
 
 void osDropCallback(GLFWwindow*, int count, const char** paths) {
@@ -232,7 +231,7 @@ void FileDialogs::openFolder(const std::string& title, Callback onSelected,
 	m_folder.SetTitle(label);
 	if (!startDir.empty()) {
 		std::error_code ec;
-		const std::filesystem::path dir(std::u8string(startDir.begin(), startDir.end()));
+		const std::filesystem::path dir = AppPaths::toPath(startDir);
 		if (std::filesystem::is_directory(dir, ec)) {
 			m_folder.SetDirectory(dir);
 		}
@@ -248,13 +247,13 @@ std::string FileDialogs::withSaveExtension(std::filesystem::path path) const {
 	// (file.svg + .svg must stay file.svg, not file.svg.svg).
 	const std::string& ext = m_save.GetCurrentTypeFilter();
 	if (!isConcreteExtension(ext)) {
-		return path.string();
+		return AppPaths::fromPath(path);
 	}
-	if (endsWithIgnoreCase(path.filename().string(), ext)) {
-		return path.string();
+	if (endsWithIgnoreCase(AppPaths::fromPath(path.filename()), ext)) {
+		return AppPaths::fromPath(path);
 	}
-	path += ext;
-	return path.string();
+	path += AppPaths::toPath(ext);
+	return AppPaths::fromPath(path);
 }
 
 void FileDialogs::installDropTarget(GLFWwindow* window) {
@@ -320,7 +319,7 @@ void FileDialogs::renderOverwriteConfirm() {
 	ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + uiPx(400.f));
 	ImGui::TextUnformatted("Are you sure you want to overwrite this file?");
 	ImGui::Spacing();
-	const std::string name = std::filesystem::path(m_overwritePath).filename().string();
+	const std::string name = AppPaths::fromPath(AppPaths::toPath(m_overwritePath).filename());
 	ImGui::TextUnformatted(name.empty() ? m_overwritePath.c_str() : name.c_str());
 	ImGui::PopTextWrapPos();
 	ImGui::Separator();
@@ -360,7 +359,7 @@ void FileDialogs::tick() {
 			std::vector<std::string> paths;
 			paths.reserve(dropped.size());
 			for (const auto& path : dropped) {
-				paths.push_back(path.string());
+				paths.push_back(AppPaths::fromPath(path));
 			}
 			m_unclaimedDrop(paths);
 		}
@@ -426,10 +425,10 @@ void FileDialogs::tick() {
 		std::string path;
 		if (m_mode == Mode::Open && m_multi) {
 			for (const auto& picked : browser.GetMultiSelected()) {
-				many.push_back(picked.string());
+				many.push_back(AppPaths::fromPath(picked));
 			}
 		} else {
-			path = browser.GetSelected().string();
+			path = AppPaths::fromPath(browser.GetSelected());
 			if (m_mode == Mode::Save) {
 				path = withSaveExtension(browser.GetSelected());
 			}
@@ -437,7 +436,7 @@ void FileDialogs::tick() {
 		browser.ClearSelected();
 		const bool saveReplace = m_mode == Mode::Save && [&]() {
 			std::error_code ec;
-			return !path.empty() && std::filesystem::exists(path, ec);
+			return !path.empty() && std::filesystem::exists(AppPaths::toPath(path), ec);
 		}();
 		if (saveReplace) {
 			m_overwriteCallback = std::move(m_callback);
@@ -479,8 +478,7 @@ void FileDialogs::setPinnedFolders(const std::vector<std::string>& paths) {
 		if (p.empty()) {
 			continue;
 		}
-		// UTF-8 bytes to path (fs::u8path is deprecated in C++20).
-		fsPaths.emplace_back(std::u8string(p.begin(), p.end()));
+		fsPaths.emplace_back(AppPaths::toPath(p));
 	}
 	m_open.SetPinnedQuickAccess(fsPaths);
 	m_save.SetPinnedQuickAccess(fsPaths);
@@ -490,8 +488,7 @@ void FileDialogs::setPinnedFolders(const std::vector<std::string>& paths) {
 std::vector<std::string> FileDialogs::pinnedFolders() const {
 	std::vector<std::string> out;
 	for (const auto& p : m_open.GetPinnedQuickAccess()) {
-		const std::u8string u8 = p.u8string();
-		out.emplace_back(u8.begin(), u8.end());
+		out.push_back(AppPaths::fromPath(p));
 	}
 	return out;
 }

@@ -66,8 +66,8 @@ std::string themeNameForPrefs(const std::string& resolved) {
 	};
 	for (const auto& dir : dirs) {
 		std::error_code ec;
-		const fs::path rel = fs::relative(fs::path(resolved), fs::path(dir), ec);
-		const std::string relStr = rel.generic_string();
+		const fs::path rel = fs::relative(AppPaths::toPath(resolved), AppPaths::toPath(dir), ec);
+		const std::string relStr = AppPaths::fromPathGeneric(rel);
 		if (!ec && !relStr.empty() && relStr.find("..") == std::string::npos) {
 			return relStr;
 		}
@@ -195,10 +195,10 @@ void Mui::initImGui() {
 	// Persist layout next to the exe (not cwd) so docks survive relaunches.
 	{
 		namespace fs = std::filesystem;
-		const fs::path iniPath(AppPaths::getUiIniPath());
+		const fs::path iniPath = AppPaths::toPath(AppPaths::getUiIniPath());
 		std::error_code ec;
 		fs::create_directories(iniPath.parent_path(), ec);
-		m_iniPath = iniPath.string();
+		m_iniPath = AppPaths::fromPath(iniPath);
 		io.IniFilename = m_iniPath.c_str();
 	}
 

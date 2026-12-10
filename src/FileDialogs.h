@@ -58,20 +58,23 @@ inline void installFileBrowserQuickAccess(ImGui::FileBrowser& browser) {
 	// The running app's data folder first - it is where app documents live.
 	const std::string data = AppPaths::getDataDir();
 	if (!data.empty()) {
-		addIfDir("App data", fs::path(data));
+		addIfDir("App data", AppPaths::toPath(data));
 	}
 	const std::string userData = AppPaths::getUserDataDir();
 	if (!userData.empty()) {
-		addIfDir("User data", fs::path(userData));
+		addIfDir("User data", AppPaths::toPath(userData));
 	}
 
-	const char* homeEnv =
+	fs::path home;
 #if defined(_WIN32)
-		std::getenv("USERPROFILE");
+	if (const wchar_t* homeEnv = _wgetenv(L"USERPROFILE"); homeEnv && *homeEnv) {
+		home = fs::path(homeEnv);
+	}
 #else
-		std::getenv("HOME");
+	if (const char* homeEnv = std::getenv("HOME"); homeEnv && *homeEnv) {
+		home = fs::path(homeEnv);
+	}
 #endif
-	const fs::path home = homeEnv && *homeEnv ? fs::path(homeEnv) : fs::path{};
 	if (!home.empty()) {
 		addIfDir("Home", home);
 		addIfDir("Desktop", home / "Desktop");

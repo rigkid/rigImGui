@@ -38,7 +38,7 @@ bool workspaceNameValid(const std::string& name) {
 }
 
 std::filesystem::path workspaceIniPath(const std::string& name) {
-	return std::filesystem::path(AppPaths::getWorkspacesDir()) / (name + ".ini");
+	return AppPaths::toPath(AppPaths::getWorkspacesDir()) / AppPaths::toPath(name + ".ini");
 }
 
 // Windows filesystems match "bruno" to "Bruno.ini", case-sensitive hosts (Pi)
@@ -49,7 +49,7 @@ std::string resolveWorkspaceCase(const std::string& name) {
 		return name;
 	}
 	std::error_code ec;
-	std::filesystem::directory_iterator it(AppPaths::getWorkspacesDir(), ec);
+	std::filesystem::directory_iterator it(AppPaths::toPath(AppPaths::getWorkspacesDir()), ec);
 	if (ec) {
 		return name;
 	}
@@ -57,7 +57,7 @@ std::string resolveWorkspaceCase(const std::string& name) {
 		if (!entry.is_regular_file(ec) || entry.path().extension() != ".ini") {
 			continue;
 		}
-		const std::string stem = entry.path().stem().string();
+		const std::string stem = AppPaths::fromPath(entry.path().stem());
 		if (stem.size() == name.size() && std::equal(stem.begin(), stem.end(), name.begin(),
 													 [](unsigned char a, unsigned char b) {
 														 return std::tolower(a) == std::tolower(b);
@@ -71,7 +71,7 @@ std::string resolveWorkspaceCase(const std::string& name) {
 // True when an ini file holds real state (any `[Section]` header). A missing
 // or comment-only file (the old shipped default) counts as no session.
 bool iniFileHasSections(const std::string& path) {
-	std::ifstream in(path);
+	std::ifstream in(AppPaths::toPath(path));
 	std::string line;
 	while (std::getline(in, line)) {
 		if (!line.empty() && line[0] == '[') {
@@ -82,7 +82,7 @@ bool iniFileHasSections(const std::string& path) {
 }
 
 bool iniFileHasDocking(const std::string& path) {
-	std::ifstream in(path);
+	std::ifstream in(AppPaths::toPath(path));
 	std::string line;
 	while (std::getline(in, line)) {
 		if (line.rfind("[Docking]", 0) == 0) {
@@ -163,7 +163,7 @@ std::string rewriteLegacyIniText(const std::string& raw) {
 } // namespace
 
 bool Mui::loadWorkspaceIniWithAliases(const std::string& path) {
-	std::ifstream in(path, std::ios::binary);
+	std::ifstream in(AppPaths::toPath(path), std::ios::binary);
 	if (!in) {
 		return false;
 	}
@@ -303,11 +303,11 @@ void Mui::queueStartupWorkspace() {
 	m_currentWorkspace = resolveWorkspaceCase(m_currentWorkspace);
 	if (!m_currentWorkspace.empty() && workspaceNameValid(m_currentWorkspace) &&
 		workspaceFileExists(m_currentWorkspace)) {
-		m_pendingWorkspaceLoad = workspaceIniPath(m_currentWorkspace).string();
+		m_pendingWorkspaceLoad = AppPaths::fromPath(workspaceIniPath(m_currentWorkspace));
 		return;
 	}
 	if (workspaceFileExists(kStandardWorkspace)) {
-		m_pendingWorkspaceLoad = workspaceIniPath(kStandardWorkspace).string();
+		m_pendingWorkspaceLoad = AppPaths::fromPath(workspaceIniPath(kStandardWorkspace));
 		m_currentWorkspace = kStandardWorkspace;
 		persistCurrentWorkspace();
 		return;
@@ -379,7 +379,8 @@ bool Mui::saveWorkspace(const std::string& name, bool notify) {
 	const std::filesystem::path path = workspaceIniPath(resolved);
 	std::error_code ec;
 	std::filesystem::create_directories(path.parent_path(), ec);
-	ImGui::SaveIniSettingsToDisk(path.string().c_str());
+	const std::string pathUtf8 = AppPaths::fromPath(path);
+	ImGui::SaveIniSettingsToDisk(pathUtf8.c_str());
 	if (!std::filesystem::exists(path, ec)) {
 		if (notify) {
 			showNotification("Could not save workspace: " + resolved, NotificationType::Error);
@@ -409,7 +410,7 @@ bool Mui::loadWorkspace(const std::string& name, bool notify) {
 	}
 	// Swapping dock state mid-frame corrupts the open draw pass - defer to
 	// the frame boundary in render(), same as font reloads.
-	m_pendingWorkspaceLoad = path.string();
+	m_pendingWorkspaceLoad = AppPaths::fromPath(path);
 	m_currentWorkspace = resolved;
 	persistCurrentWorkspace();
 	return true;
@@ -432,7 +433,7 @@ bool Mui::deleteWorkspace(const std::string& name) {
 std::vector<std::string> Mui::workspaceNames() const {
 	std::vector<std::string> names;
 	std::error_code ec;
-	std::filesystem::directory_iterator it(AppPaths::getWorkspacesDir(), ec);
+	std::filesystem::directory_iterator it(AppPaths::toPath(AppPaths::getWorkspacesDir()), ec);
 	if (ec) {
 		return names;
 	}
@@ -440,7 +441,7 @@ std::vector<std::string> Mui::workspaceNames() const {
 		if (!entry.is_regular_file(ec) || entry.path().extension() != ".ini") {
 			continue;
 		}
-		const std::string stem = entry.path().stem().string();
+		const std::string stem = AppPaths::fromPath(entry.path().stem());
 		if (stem != "imgui") {
 			names.push_back(stem);
 		}

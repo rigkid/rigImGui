@@ -19,7 +19,7 @@ namespace FontPicker {
 namespace {
 
 bool isFontExt(const std::filesystem::path& p) {
-	auto e = p.extension().string();
+	auto e = AppPaths::fromPath(p.extension());
 	for (char& c : e) {
 		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 	}
@@ -31,7 +31,7 @@ bool isFontExt(const std::filesystem::path& p) {
 std::vector<std::string> listInstalledFonts() {
 	namespace fs = std::filesystem;
 	std::vector<std::string> out;
-	const fs::path dir = AppPaths::getFontsDir();
+	const fs::path dir = AppPaths::toPath(AppPaths::getFontsDir());
 	std::error_code ec;
 	if (!fs::is_directory(dir, ec)) {
 		return out;
@@ -43,7 +43,7 @@ std::vector<std::string> listInstalledFonts() {
 		if (!isFontExt(ent.path())) {
 			continue;
 		}
-		out.push_back(ent.path().filename().string());
+		out.push_back(AppPaths::fromPath(ent.path().filename()));
 	}
 	std::sort(out.begin(), out.end());
 	return out;
@@ -54,17 +54,18 @@ std::string resolveFontPath(const std::string& pathOrName) {
 	if (pathOrName.empty()) {
 		return {};
 	}
-	fs::path p(pathOrName);
+	fs::path p = AppPaths::toPath(pathOrName);
 	std::error_code ec;
 	if (p.is_absolute() && fs::is_regular_file(p, ec)) {
-		return p.lexically_normal().string();
+		return AppPaths::fromPath(p.lexically_normal());
 	}
-	const fs::path underFonts = fs::path(AppPaths::getFontsDir()) / p;
+	const fs::path underFonts = AppPaths::toPath(AppPaths::getFontsDir()) / p;
 	if (fs::is_regular_file(underFonts, ec)) {
-		return underFonts.lexically_normal().string();
+		return AppPaths::fromPath(underFonts.lexically_normal());
 	}
 	if (fs::is_regular_file(p, ec)) {
-		return fs::absolute(p, ec).lexically_normal().string();
+		const fs::path abs = fs::absolute(p, ec);
+		return AppPaths::fromPath((ec ? p : abs).lexically_normal());
 	}
 	return {};
 }

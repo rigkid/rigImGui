@@ -2,6 +2,7 @@
 
 #include "rendering/U_gladGlfw.h"
 #include "core/RigKitEngine.h"
+#include "core/util/AppPaths.h"
 #include "core/util/UndoStack.h"
 #include "ecs/MEcs.h"
 #include "CCamera.h"
@@ -262,12 +263,7 @@ void HostMenuBar::renderFileMenu() {
 		if (ImGui::BeginMenu("Open Recent", !recent.empty())) {
 			for (size_t i = 0; i < recent.size(); ++i) {
 				const std::string& path = recent[i];
-				std::string label;
-				try {
-					label = std::filesystem::path(path).filename().string();
-				} catch (...) {
-					label.clear();
-				}
+				std::string label = AppPaths::fromPath(AppPaths::toPath(path).filename());
 				if (label.empty()) {
 					label = path;
 				}
