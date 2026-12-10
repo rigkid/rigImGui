@@ -4,6 +4,8 @@
 #include "core/pack/MPack.h"
 #include "core/pack/PackRegistry.h"
 #include "core/util/MSettings.h"
+#include "ecs/MEcs.h"
+#include "UiSerializers.h"
 
 #include <memory>
 #include <spdlog/spdlog.h>
@@ -51,7 +53,13 @@ bool rigImGui::init() {
 
 void rigImGui::setup() {
 	auto* engine = getEngine();
-	if (!engine || !m_ui) {
+	if (!engine) {
+		return;
+	}
+	if (auto* ecsManager = engine->getECSManager()) {
+		gui::registerUiSerializers(ecsManager->serializers());
+	}
+	if (!m_ui) {
 		return;
 	}
 	if (auto* settings = engine->getSettingsManager()) {
