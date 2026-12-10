@@ -2,6 +2,7 @@
 
 #include "core/RigKitEngine.h"
 #include "core/pack/MPack.h"
+#include "packs/rig3D/src/rig3D.h"
 #include "packs/rigComponent/src/CLight.h"
 #include "packs/rigComponent/src/CMesh.h"
 #include "packs/rigComponent/src/CTransform.h"
@@ -95,6 +96,7 @@ void HostShellApp::setup() {
 	}
 	packs->registerPack<rigkit::rigComponent>();
 	packs->registerPack<rigkit::rigSystems>();
+	packs->registerPack<rigkit::rig3D>();
 	packs->registerPack<rigkit::rigRender3D>();
 	packs->registerPack<rigkit::rigImGui>();
 	packs->initAll();
