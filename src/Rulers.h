@@ -37,7 +37,7 @@ struct RulerStyle {
 	float thickness = 18.f;
 	bool minorTicks = true;
 	float majorPx = 50.f;
-	bool originCrosshair = false; ///< Draw gold crosshair at RulerView::contentOrigin.
+	bool originCrosshair = false; ///< Draw accent crosshair at RulerView::contentOrigin.
 };
 
 /// Build a RulerStyle from host UiPrefs (thickness, minor ticks, major spacing, unit).
@@ -236,6 +236,8 @@ void drawGuides(ImDrawList* dl, MEcs* ecs, const RulerView& view, const RulerSty
  * @brief Draw top/left ruler strips over a 2D canvas region.
  * @details Tick spacing rounds cleanly in display units, honors RulerStyle (thickness,
  * minor ticks, major spacing, origin crosshair), and derives Y-up vs Y-down from `view.frame`.
+ * Strip / tick / accent colours come from the live ImGui style (`MenuBarBg`, `Text`,
+ * `CheckMark`, ...) so Dark / Light / JSON themes apply without a private palette.
  */
 void drawRulers(ImDrawList* dl, const RulerView& view, const RulerStyle& style, ImVec2 mouse);
 

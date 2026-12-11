@@ -147,9 +147,43 @@ void drawDeleteBadge(ImVec2 mouse, float uiScale) {
 	const float padY = 4.f * scale;
 	const ImVec2 p0(mouse.x + 14.f * scale, mouse.y + 14.f * scale);
 	const ImVec2 p1(p0.x + ts.x + padX * 2.f, p0.y + ts.y + padY * 2.f);
-	fg->AddRectFilled(p0, p1, IM_COL32(165, 36, 36, 235), 4.f * scale);
-	fg->AddRect(p0, p1, IM_COL32(255, 130, 130, 240), 4.f * scale);
-	fg->AddText(ImVec2(p0.x + padX, p0.y + padY), IM_COL32(255, 255, 255, 255), label);
+	const ImVec4 err = ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered);
+	const ImU32 badgeBg =
+		ImGui::GetColorU32(ImVec4(err.x * 0.55f, err.y * 0.2f, err.z * 0.2f, 0.92f));
+	fg->AddRectFilled(p0, p1, badgeBg, 4.f * scale);
+	fg->AddRect(p0, p1, ImGui::GetColorU32(err), 4.f * scale);
+	fg->AddText(ImVec2(p0.x + padX, p0.y + padY), ImGui::GetColorU32(ImGuiCol_Text), label);
+}
+
+/** @brief Ruler strip colours from the live ImGui theme (Dark / Light / JSON). */
+struct RulerThemeColors {
+	ImU32 bg = 0;
+	ImU32 corner = 0;
+	ImU32 border = 0;
+	ImU32 minor = 0;
+	ImU32 major = 0;
+	ImU32 zero = 0;
+	ImU32 text = 0;
+	ImU32 cursor = 0;
+};
+
+RulerThemeColors rulerThemeColors() {
+	RulerThemeColors out;
+	const ImVec4 menu = ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg);
+	const ImVec4 title = ImGui::GetStyleColorVec4(ImGuiCol_TitleBg);
+	const ImVec4 border = ImGui::GetStyleColorVec4(ImGuiCol_Border);
+	const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+	const ImVec4 muted = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+	const ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+	out.bg = ImGui::GetColorU32(ImVec4(menu.x, menu.y, menu.z, 0.92f));
+	out.corner = ImGui::GetColorU32(ImVec4(title.x, title.y, title.z, 0.95f));
+	out.border = ImGui::GetColorU32(border);
+	out.minor = ImGui::GetColorU32(ImVec4(muted.x, muted.y, muted.z, 0.65f));
+	out.major = ImGui::GetColorU32(ImVec4(text.x, text.y, text.z, 0.85f));
+	out.zero = ImGui::GetColorU32(accent);
+	out.text = ImGui::GetColorU32(text);
+	out.cursor = ImGui::GetColorU32(ImVec4(accent.x, accent.y, accent.z, 0.85f));
+	return out;
 }
 
 } // namespace
@@ -559,6 +593,9 @@ void drawGuides(ImDrawList* dl, MEcs* ecs, const RulerView& view, const RulerSty
 	const bool deletingExisting = state.dragging && !state.creating &&
 								  guideInDeleteZone(view, style, state.vertical, state.lastMouse);
 
+	const ImU32 accentCol = ImGui::GetColorU32(ImGuiCol_CheckMark);
+	const ImVec4 err = ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered);
+	const ImU32 deleteCol = ImGui::GetColorU32(ImVec4(err.x, err.y * 0.4f, err.z * 0.4f, 0.9f));
 	if (ecs) {
 		for (auto e : ecs->view<ecs::CGuide>()) {
 			if (adapter.filter && !adapter.filter(e)) {
@@ -574,10 +611,10 @@ void drawGuides(ImDrawList* dl, MEcs* ecs, const RulerView& view, const RulerSty
 			ImU32 col = 0;
 			float width = 1.f;
 			if (isMoving && deletingExisting) {
-				col = IM_COL32(240, 85, 85, 225);
+				col = deleteCol;
 				width = 2.f;
 			} else if (isSelected) {
-				col = IM_COL32(255, 200, 80, 235);
+				col = accentCol;
 				width = 2.f;
 			} else {
 				const float a = (g.color.a > 0.05f) ? g.color.a : 0.85f;
@@ -599,7 +636,9 @@ void drawGuides(ImDrawList* dl, MEcs* ecs, const RulerView& view, const RulerSty
 
 	if (state.dragging && state.creating) {
 		const bool inDelete = guideInDeleteZone(view, style, state.vertical, state.lastMouse);
-		const ImU32 col = inDelete ? IM_COL32(180, 210, 255, 115) : IM_COL32(255, 200, 80, 235);
+		const ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+		const ImU32 col =
+			inDelete ? ImGui::GetColorU32(ImVec4(accent.x, accent.y, accent.z, 0.45f)) : accentCol;
 		const float width = inDelete ? 1.f : 1.5f;
 		if (state.vertical) {
 			const float x = state.lastMouse.x;
@@ -642,13 +681,14 @@ void drawRulers(ImDrawList* dl, const RulerView& view, const RulerStyle& style, 
 	const float yMin = origin.y + thick;
 	const float yMax = origin.y + view.size.y;
 
-	const ImU32 bgCol = IM_COL32(40, 40, 44, 228);
-	const ImU32 cornerCol = IM_COL32(34, 34, 38, 240);
-	const ImU32 borderCol = IM_COL32(82, 82, 90, 220);
-	const ImU32 minorCol = IM_COL32(120, 120, 126, 170);
-	const ImU32 majorCol = IM_COL32(180, 180, 185, 225);
-	const ImU32 zeroCol = IM_COL32(255, 200, 80, 255);
-	const ImU32 textCol = IM_COL32(205, 205, 210, 255);
+	const RulerThemeColors cols = rulerThemeColors();
+	const ImU32 bgCol = cols.bg;
+	const ImU32 cornerCol = cols.corner;
+	const ImU32 borderCol = cols.border;
+	const ImU32 minorCol = cols.minor;
+	const ImU32 majorCol = cols.major;
+	const ImU32 zeroCol = cols.zero;
+	const ImU32 textCol = cols.text;
 
 	// Strip backgrounds + corner box + crisp inner border.
 	dl->AddRectFilled(ImVec2(xMin, origin.y), ImVec2(xMax, yMin), bgCol);
@@ -747,11 +787,11 @@ void drawRulers(ImDrawList* dl, const RulerView& view, const RulerStyle& style, 
 		dl->PopClipRect();
 	}
 
-	// Optional gold origin crosshair inside the canvas area.
+	// Optional origin crosshair inside the canvas area (theme accent).
 	if (style.originCrosshair && view.contentOrigin.x >= xMin && view.contentOrigin.x <= xMax &&
 		view.contentOrigin.y >= yMin && view.contentOrigin.y <= yMax) {
 		const float cs = 8.f * scale;
-		const ImU32 crossCol = IM_COL32(255, 200, 80, 220);
+		const ImU32 crossCol = cols.cursor;
 		dl->AddLine(ImVec2(view.contentOrigin.x - cs, view.contentOrigin.y),
 					ImVec2(view.contentOrigin.x + cs, view.contentOrigin.y), crossCol, 1.5f);
 		dl->AddLine(ImVec2(view.contentOrigin.x, view.contentOrigin.y - cs),
@@ -760,7 +800,7 @@ void drawRulers(ImDrawList* dl, const RulerView& view, const RulerStyle& style, 
 
 	// Cursor position indicators on both strips.
 	if (pointInCanvas(view, mouse)) {
-		const ImU32 curCol = IM_COL32(255, 200, 80, 210);
+		const ImU32 curCol = cols.cursor;
 		if (mouse.x >= xMin) {
 			dl->AddLine(ImVec2(mouse.x, origin.y), ImVec2(mouse.x, yMin), curCol, 1.f);
 		}
