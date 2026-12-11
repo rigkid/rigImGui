@@ -61,7 +61,7 @@ bool drawStackNameSelect(const char* label, bool selected, float width, float he
 
 /**
  * @brief Square footer / chrome icon at frame height.
- * @details Label is glyph###id so rows stay unique under PushID. Falls back to
+ * @details Label is `glyph###id` so rows stay unique under PushID. Falls back to
  *          @p fallback when @p glyph is null or empty.
  */
 bool drawStackFooterIcon(const char* id, const char* glyph, const char* fallback);
